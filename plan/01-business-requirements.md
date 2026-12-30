@@ -1202,6 +1202,13 @@ The active visit condition is defined as follows.
 If branch capacity is missing or zero, the system must
 display the occupancy rate as unavailable.
 
+- Historical occupancy reports must use the branch capacity
+  that was effective at the selected reporting time.
+- Changes to branch capacity must preserve historical
+  capacity information.
+- Updating the current branch capacity must not change
+  previously calculated historical occupancy rates.
+
 #### 5.9.7. Membership Monitoring Reports
 
 The system provides reports for membership expiration
@@ -1217,6 +1224,10 @@ Expiring Memberships:
 - Display the member code, member name, package name,
   expiration date and remaining days.
 - Display one record per qualifying membership.
+- Branch managers can only view expiring memberships
+  associated with invoices issued by their assigned branch.
+- Company management can monitor expiring memberships
+  across all branches.
 
 Inactive Members:
 
@@ -1378,3 +1389,395 @@ The evaluation must include:
 
 Optimized reporting queries must produce results
 consistent with verified baseline calculations.
+
+## 6. Non-functional Requirements
+
+This section defines the quality attributes and measurable
+constraints that FitLife Hub must satisfy.
+
+The requirements cover performance, scalability,
+concurrency, data integrity, security, reliability,
+usability, maintainability and testability.
+
+Each requirement includes a unique identifier,
+an expected quality target and a verification method.
+
+The targets defined in this section will guide database
+design, API development, web application development
+and performance testing.
+
+All performance targets represent expected outcomes
+that must be validated during implementation.
+
+Actual benchmark results will be documented separately.
+
+### 6.1. Performance Requirements
+
+FitLife Hub must provide responsive access to frequently
+used business functions, particularly during peak hours.
+
+| ID | Requirement | Verification Method |
+|---|---|---|
+| NFR-PERF-01 | Membership access verification must complete in less than 50 milliseconds under the defined peak-hour workload. | Measure every verification operation and report the maximum duration and number of violations. |
+| NFR-PERF-02 | The check-in API should achieve a P95 response time of 500 milliseconds or less. | Execute concurrent check-in requests and measure API response times. |
+| NFR-PERF-03 | Exact member searches by member code or phone number should achieve a P95 API response time of 300 milliseconds or less. | Execute repeated searches against the benchmark dataset. |
+| NFR-PERF-04 | Reporting queries defined in section 5.9.11 should achieve a P95 execution time of 2 seconds or less for each defined benchmark case. | Execute each reporting query repeatedly using documented parameters and reporting periods. |
+| NFR-PERF-05 | Management dashboards should display all required initial metrics within 3 seconds at P95. | Measure the time from dashboard navigation until the required metrics are displayed. |
+
+#### 6.1.1. Performance Measurement Rules
+
+- Membership access verification time is measured from
+  the backend issuing the eligibility query until the
+  eligibility decision is received.
+- QR scanning, visit creation and browser rendering
+  are measured separately from eligibility verification.
+- API response time includes backend processing
+  and database operations.
+- Dashboard loading time includes API requests
+  and client-side rendering.
+- Reporting query execution time is measured separately
+  from dashboard rendering time.
+- Record average, P50, P95, P99 and maximum response times.
+- Record failed requests, timeouts and threshold violations.
+- Document workload, concurrency level, dataset size,
+  hardware and software configuration.
+- Execute at least 20 measured runs per reporting benchmark
+  after documented warm-up runs.
+- Compare baseline and optimized implementations
+  under equivalent testing conditions.
+
+The 50-millisecond membership verification target
+comes from the original project requirements.
+
+The remaining response-time targets are proposed
+engineering targets for the initial project release.
+
+### 6.2. Scalability Requirements
+
+The system must support increasing transaction volumes,
+historical records and operational activities across
+multiple branches.
+
+| ID | Requirement | Verification Method |
+|---|---|---|
+| NFR-SCAL-01 | The system must support 12 operational branches while allowing additional branches to be configured without database schema changes. | Add a simulated branch and verify that existing branch operations remain valid. |
+| NFR-SCAL-02 | The system must support more than 10,000 check-in requests across all branches within a three-hour peak period. | Simulate the peak-hour workload and measure throughput, response times and processing errors. |
+| NFR-SCAL-03 | The system must support more than 300,000 check-in records per month and increasing historical data volumes. | Generate monthly check-in datasets and compare query performance as data volume increases. |
+| NFR-SCAL-04 | Selected benchmark tables must contain at least 70,000 valid records per table. | Validate record counts, foreign keys and business constraints after data generation. |
+
+#### 6.2.1. Proposed Benchmark Dataset
+
+| Table | Proposed Record Count |
+|---|---:|
+| BRANCH | 12 |
+| MEMBER | 100,000 |
+| MEMBERSHIP | 150,000 |
+| CHECK_IN | 350,000 |
+| INVOICE | 100,000 |
+| INVOICE_DETAIL | 200,000 |
+| PAYMENT | 120,000 |
+| PT_BOOKING | 100,000 |
+| LOYALTY_TRANSACTION | 80,000 |
+
+The initial CHECK_IN dataset represents one simulated
+month of branch operations.
+
+Additional historical datasets will be generated
+for multi-month performance testing.
+
+#### 6.2.2. Workload Validation
+
+The proposed peak-hour workload includes:
+
+- 12 operational branches.
+- 10,800 check-in requests over a three-hour period.
+- A mixture of eligible and ineligible memberships.
+- Concurrent requests from multiple branches.
+- Additional burst tests with simultaneous requests.
+- Duplicate scan attempts.
+- Active, expired and suspended memberships.
+
+The workload distribution and concurrency levels
+must be documented for each experiment.
+
+All benchmark data must be synthetic and satisfy
+referential integrity and business constraints.
+
+The proposed dataset sizes may be adjusted during
+physical database design while preserving the minimum
+benchmark requirements.
+
+### 6.3. Concurrency Requirements
+
+The system must maintain correct business outcomes
+when multiple users or external systems perform
+related operations concurrently.
+
+| ID | Requirement | Verification Method |
+|---|---|---|
+| NFR-CON-01 | The system must prevent duplicate confirmed bookings for the same trainer and time slot, and simultaneous bookings for the same member. | Submit competing valid booking requests for the same available slot. Verify that exactly one succeeds and only one session is reserved. |
+| NFR-CON-02 | A member must have at most one open check-in record across all branches at any given time. | Submit simultaneous eligible check-in requests for the same member and verify that only one open visit exists. |
+| NFR-CON-03 | Concurrent inventory reservations must never exceed available stock. | Submit two competing orders for the last available product unit and verify that exactly one reservation succeeds. |
+| NFR-CON-04 | Concurrent or repeated confirmations of the same payment must produce exactly one set of business effects. | Submit duplicate payment notifications and verify payment records, invoice balances, memberships, inventory and loyalty balances. |
+
+#### 6.3.1. Concurrency Acceptance Criteria
+
+- Zero duplicate confirmed trainer bookings.
+- Zero overlapping confirmed member bookings.
+- Zero duplicate open check-in records.
+- Zero negative available inventory quantities.
+- Zero duplicate payment effects.
+- Zero duplicate loyalty awards.
+- Zero duplicate commission records.
+- Failed competing requests must preserve existing
+  valid business records.
+
+Concurrency tests must use independent database
+sessions or concurrent API clients.
+
+Each test must verify the final committed database
+state in addition to the application response.
+
+### 6.4. Data Integrity and Consistency Requirements
+
+The system must preserve valid and consistent business
+data across all modules and branches.
+
+| ID | Requirement | Verification Method |
+|---|---|---|
+| NFR-DATA-01 | All persistent business records must satisfy primary key, foreign key, uniqueness and applicable domain constraints. | Attempt invalid insertions and updates and verify that invalid records are rejected. |
+| NFR-DATA-02 | Invoice balances, payment totals and reporting results must match verified source transactions. | Recalculate collections, net sales and outstanding balances from original invoice and payment records. |
+| NFR-DATA-03 | Loyalty balances, rolling spending and membership tiers must match the corresponding reference calculations. | Compare stored loyalty information with independent calculations based on eligible invoices and loyalty transactions. |
+| NFR-DATA-04 | Employee assignments, base salaries and trainer commissions must remain historically accurate. | Verify calculations before, at and after employee transfers and salary changes. |
+| NFR-DATA-05 | Inventory balances must match recorded stock movements and active reservations. | Recalculate inventory quantities from stock movements and compare them with stored branch balances. |
+
+#### 6.4.1. Data Validation Rules
+
+- Every primary key must uniquely identify a record.
+- Every required foreign key must reference
+  an existing parent record.
+- Mandatory business attributes must contain valid values.
+- Available inventory must never be negative.
+- Payment amounts must follow the invoice balance rules.
+- Employee assignment periods must not overlap.
+- Historical transaction prices must be preserved.
+- Reporting summaries must match their source data
+  at the same reporting cutoff.
+- Financial values must reconcile exactly in VND.
+- Derived percentages must follow documented rounding rules.
+
+All validation tests must produce zero unexplained
+data discrepancies.
+
+### 6.5. Security Requirements
+
+FitLife Hub must protect personal, operational
+and financial information from unauthorized access
+and modification.
+
+| ID | Requirement | Verification Method |
+|---|---|---|
+| NFR-SEC-01 | Protected operations must require a valid authenticated session. | Verify that unauthenticated, expired and revoked sessions cannot access protected resources. |
+| NFR-SEC-02 | Backend authorization must enforce role permissions and data scopes defined in section 4.2. | Execute permitted and prohibited API requests using accounts representing each user role. |
+| NFR-SEC-03 | Sensitive information and application credentials must be protected from unauthorized disclosure. | Review API responses, database storage, application logs and repository contents for exposed sensitive values. |
+
+#### 6.5.1. Security Controls
+
+- Store passwords using an established password hashing
+  library configured for password storage.
+- Never store plaintext passwords.
+- Use parameterized database queries.
+- Validate incoming application data.
+- Enforce authorization on protected backend operations.
+- Restrict members to their own authorized private data.
+- Restrict branch managers to their assigned branch.
+- Restrict trainers to authorized training information
+  and personal compensation records.
+- Prevent system administrators from accessing
+  business revenue and payroll information.
+- Prevent unauthorized role escalation.
+- Record sensitive administrative and business operations
+  in audit logs.
+- Exclude passwords, payment secrets and unnecessary
+  personal information from application logs.
+- Keep database credentials and payment integration
+  secrets outside the source code repository.
+- Use synthetic personal and financial data
+  for demonstrations and performance testing.
+
+#### 6.5.2. Authorization Acceptance Scenarios
+
+| Scenario | Expected Result |
+|---|---|
+| HV001 requests the payment history of HV002. | Access denied. |
+| A CN01 manager requests CN02 revenue. | Access denied. |
+| A trainer requests another trainer's salary. | Access denied. |
+| A system administrator requests payroll information. | Access denied. |
+| Company management compares all branches. | Access granted. |
+| An expired session requests a protected dashboard. | Authentication required. |
+
+Unauthorized requests must not return protected
+information or modify business records.
+
+### 6.6. Reliability and Recovery Requirements
+
+The system must handle operational failures without
+leaving invalid or partially completed business records.
+
+| ID | Requirement | Verification Method |
+|---|---|---|
+| NFR-REL-01 | Related database changes within a business transaction must succeed or fail together. | Introduce controlled failures during booking, payment settlement, stock reservation and employee transfer operations. Verify rollback behavior. |
+| NFR-REL-02 | Repeated processing of an already confirmed business event must preserve the original business outcome. | Retry payment notifications, booking completions and inventory operations and compare the resulting records. |
+| NFR-REL-03 | The project database must be recoverable from a verified backup. | Restore a test backup into a separate database and validate record counts, integrity constraints and selected business totals. |
+
+#### 6.6.1. Failure Handling Rules
+
+- Failed database transactions must not leave
+  partially committed business changes.
+- Failed booking attempts must preserve available
+  training sessions.
+- Failed inventory reservations must preserve
+  existing stock balances.
+- Failed employee transfers must preserve
+  the original assignment.
+- Repeated payment notifications must not generate
+  duplicate business effects.
+- A browser timeout must not automatically classify
+  an unresolved payment as failed.
+- A verified external payment must remain recoverable
+  if internal settlement fails.
+- External payment outcomes must be reconciled
+  before retrying unresolved settlement operations.
+- Technical failures must be recorded without exposing
+  sensitive credentials or unnecessary personal data.
+
+#### 6.6.2. Recovery Validation
+
+Recovery testing must include:
+
+- Controlled database transaction failures.
+- Duplicate payment notifications.
+- Interrupted payment settlement.
+- Repeated booking completion requests.
+- Database backup and restoration.
+- Verification of restored business data.
+
+Recovery results must be documented during
+the implementation and testing phases.
+
+### 6.7. Usability Requirements
+
+The web application must provide clear and accessible
+workflows for different user roles.
+
+| ID | Requirement | Verification Method |
+|---|---|---|
+| NFR-USE-01 | The main website workflows must remain usable on desktop and mobile screen sizes. | Test key workflows at viewport widths of 375, 768 and 1440 pixels. |
+| NFR-USE-02 | Users must receive clear feedback for successful, pending, failed and invalid operations. | Execute representative business scenarios and verify the displayed messages and available recovery actions. |
+
+#### 6.7.1. User Interface Requirements
+
+- Provide role-specific navigation.
+- Display consistent layouts, labels and controls.
+- Support responsive web layouts.
+- Provide clear form validation messages.
+- Display loading indicators during asynchronous operations.
+- Display empty states when no matching data exists.
+- Display meaningful error messages.
+- Provide confirmation for sensitive operations.
+- Support search, filtering and pagination
+  for large data lists.
+- Display monetary amounts consistently in VND.
+- Display business dates and times in Vietnam local time.
+- Clearly distinguish pending, successful,
+  failed and cancelled operations.
+- Display dashboard filters and the latest refresh time.
+
+#### 6.7.2. Usability Validation
+
+The following workflows must be tested on the
+supported screen sizes:
+
+- Member registration and login.
+- Membership purchase.
+- Trainer appointment booking.
+- Member check-in and check-out.
+- Invoice creation.
+- Payment status review.
+- Inventory lookup.
+- Management dashboard navigation.
+
+Required controls must remain visible or reachable,
+and users must be able to complete the tested workflows
+without losing entered information unexpectedly.
+
+### 6.8. Maintainability and Testability Requirements
+
+FitLife Hub must be organized to support future
+maintenance, independent testing and reproducible
+performance evaluation.
+
+| ID | Requirement | Verification Method |
+|---|---|---|
+| NFR-MAINT-01 | The project must separate database scripts, backend logic, frontend code, documentation, tests and benchmark artifacts. | Review the repository structure and verify that each component has a documented responsibility. |
+| NFR-MAINT-02 | Database setup, synthetic data generation and performance benchmarks must be reproducible. | Rebuild the test environment from documented instructions and repeat the validation procedures using the same dataset configuration. |
+
+#### 6.8.1. Maintainability Guidelines
+
+- Use consistent naming conventions.
+- Separate business logic from presentation logic.
+- Organize SQL scripts by responsibility.
+- Maintain version-controlled database scripts.
+- Document important business rules.
+- Centralize configurable business policies.
+- Avoid unnecessary duplication of business logic.
+- Document application setup and configuration.
+- Track development tasks using GitHub Issues
+  and GitHub Projects.
+- Link related changes to their corresponding issues.
+
+#### 6.8.2. Testing Requirements
+
+Testing must cover the following categories:
+
+- Functional testing.
+- Database constraint testing.
+- Transaction testing.
+- Concurrency testing.
+- Authorization testing.
+- Integration testing.
+- Performance testing.
+- Regression testing.
+- Backup and recovery testing.
+
+#### 6.8.3. Benchmark Documentation
+
+Each performance experiment must document:
+
+- Benchmark identifier.
+- Related functional and non-functional requirements.
+- Business scenario.
+- Testing environment.
+- SQL Server version.
+- Dataset size and distribution.
+- Data generation configuration.
+- Query parameters.
+- Concurrency level.
+- Number of executions.
+- Baseline implementation.
+- Optimized implementation.
+- Execution time.
+- CPU time.
+- Logical reads.
+- Execution plans.
+- Additional storage costs.
+- Data modification overhead.
+- Result correctness.
+- Observed limitations.
+- Final conclusions.
+
+Performance improvements must be supported by
+recorded experimental evidence.
+
+The optimized implementation must preserve
+the required business behavior and data accuracy.
