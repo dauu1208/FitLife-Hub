@@ -212,3 +212,200 @@ the initial version of the project:
 - The primary database management system is SQL Server.
 - The application is designed for web browsers.
 - Performance results depend on the testing environment.
+## 4. System Actors
+
+### 4.1. Actor Identification
+
+FitLife Hub interacts with seven user roles and
+one external payment system.
+
+Each actor has specific responsibilities,
+permissions, and data access restrictions.
+
+| Actor ID | Actor Name | Actor Type | Data Scope |
+|---|---|---|---|
+| AC01 | Member | Customer | Personal data |
+| AC02 | Personal Trainer | Employee | Personal and assigned training data |
+| AC03 | Receptionist | Employee | Branch service operations |
+| AC04 | Sales Staff | Employee | Branch sales and inventory |
+| AC05 | Branch Manager | Management | Assigned branch |
+| AC06 | Company Management | Management | System-wide business data |
+| AC07 | System Administrator | Administrator | Technical administration |
+| AC08 | VNPay | External System | Related payment transactions |
+
+#### AC01 - Member
+
+- Register and manage a personal account.
+- View and update personal information.
+- Purchase and renew memberships.
+- View membership expiration dates.
+- Request membership suspension.
+- Book and cancel personal training sessions.
+- View available trainer schedules.
+- Make payments.
+- View personal payment and attendance history.
+- View loyalty points and membership tier.
+- Submit trainer reviews.
+
+#### AC02 - Personal Trainer
+
+- View personal work schedules.
+- Submit shift registration requests.
+- Request shift changes.
+- View assigned member appointments.
+- Confirm completed training sessions.
+- View personal salary and commissions.
+- View member feedback and ratings.
+
+#### AC03 - Receptionist
+
+- Register new members.
+- Search and verify member information.
+- Process member check-in and check-out.
+- Verify membership eligibility.
+- Assist with membership registration and renewal.
+- Assist with personal trainer bookings.
+- Process membership suspension requests.
+- View personal work schedules and salary.
+- Submit shift change requests.
+
+#### AC04 - Sales Staff
+
+- Search products and check inventory.
+- Create sales invoices.
+- Record cash payments.
+- Initiate electronic payments.
+- View authorized sales transaction history.
+- Generate branch inventory reports.
+- View personal work schedules and salary.
+- Submit shift change requests.
+
+#### AC05 - Branch Manager
+
+- Manage branch employees.
+- Approve or reject shift requests.
+- Approve or reject leave requests.
+- Monitor branch revenue.
+- Monitor member attendance.
+- Manage inventory and stock receipts.
+- Review trainer performance.
+- Generate branch-level reports.
+- Review authorized employee compensation data.
+
+#### AC06 - Company Management
+
+- Monitor system-wide business performance.
+- Compare revenue across all branches.
+- Analyze membership and sales statistics.
+- Manage employee transfers between branches.
+- Approve salary adjustments.
+- Review commission calculations.
+- Monitor membership tier distribution.
+- Generate company-level reports.
+
+#### AC07 - System Administrator
+
+- Manage system accounts.
+- Manage authorized role assignments.
+- Monitor system health.
+- Review authorized system and audit logs.
+- Manage technical configurations.
+- Support account recovery.
+- Investigate technical errors.
+
+#### AC08 - VNPay
+
+- Receive payment requests.
+- Provide payment processing services.
+- Process sandbox payment transactions.
+- Notify the backend of payment results.
+- Redirect customers to the application.
+### 4.2. Role Permission Matrix
+
+FitLife Hub uses Role-Based Access Control (RBAC)
+combined with data scope restrictions.
+
+Access permissions are defined according to the
+responsibilities of each user role.
+
+#### Permission Legend
+
+| Code | Description |
+|---|---|
+| O | Own data |
+| A | Assigned data |
+| B | Branch-level data |
+| G | System-wide data |
+| - | Access denied |
+
+#### Role Abbreviations
+
+| Code | Role |
+|---|---|
+| MEM | Member |
+| PT | Personal Trainer |
+| REC | Receptionist |
+| SAL | Sales Staff |
+| BM | Branch Manager |
+| CM | Company Management |
+| ADM | System Administrator |
+
+#### Permission Matrix
+
+| Function | MEM | PT | REC | SAL | BM | CM | ADM |
+|---|---|---|---|---|---|---|---|
+| View personal profile | O | O | O | O | O | O | O |
+| Update personal profile | O | O | O | O | O | O | O |
+| View membership | O | - | B | - | B | G | - |
+| Register members | - | - | B | - | B | - | - |
+| Purchase membership | O | - | B | - | - | - | - |
+| Request membership suspension | O | - | B | - | - | - | - |
+| Process check-in | - | - | B | - | B | - | - |
+| Process check-out | - | - | B | - | B | - | - |
+| View attendance history | O | - | B | - | B | G | - |
+| Create PT booking | O | - | B | - | - | - | - |
+| Cancel PT booking | O | - | B | - | B | - | - |
+| View PT appointments | O | A | B | - | B | - | - |
+| Complete training session | - | A | - | - | - | - | - |
+| Submit trainer review | O | - | - | - | - | - | - |
+| View trainer ratings | - | O | - | - | B | G | - |
+| View products | G | - | - | B | B | G | - |
+| View inventory | - | - | - | B | B | G | - |
+| Receive stock | - | - | - | - | B | - | - |
+| Adjust inventory | - | - | - | - | B | - | - |
+| Create retail invoices | - | - | - | B | B | - | - |
+| View invoices | O | - | B | B | B | G | - |
+| Initiate online payment | O | - | - | B | - | - | - |
+| Record cash payment | - | - | - | B | B | - | - |
+| View payment history | O | - | - | B | B | G | - |
+| View loyalty points | O | - | B | - | B | G | - |
+| View work schedules | - | O | O | O | B | G | - |
+| Request shift changes | - | O | O | O | - | - | - |
+| Approve shift changes | - | - | - | - | B | - | - |
+| View salary | - | O | O | O | B | G | - |
+| Approve salary adjustments | - | - | - | - | - | G | - |
+| View commissions | - | O | - | - | B | G | - |
+| Transfer employees | - | - | - | - | - | G | - |
+| View revenue reports | - | - | - | - | B | G | - |
+| Compare branches | - | - | - | - | - | G | - |
+| Manage user accounts | - | - | - | - | - | - | G |
+| Manage technical settings | - | - | - | - | - | - | G |
+| View technical logs | - | - | - | - | - | - | G |
+
+#### Access Control Rules
+
+- All protected operations require authentication.
+- The backend must validate permissions for every request.
+- Members can only access their own private records.
+- Trainers can only access authorized training information.
+- Branch employees are restricted to authorized operations.
+- Branch managers can access authorized data within their branch.
+- Company management can access authorized business data
+  across all branches.
+- System administrators cannot directly modify financial records.
+- System administrators cannot grant themselves business privileges.
+- Sensitive operations must be recorded in audit logs.
+- Access is denied unless explicitly granted.
+
+VNPay is an external service and is excluded from
+the interactive user role matrix.
