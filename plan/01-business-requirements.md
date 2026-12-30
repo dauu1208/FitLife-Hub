@@ -58,6 +58,7 @@ operational problems:
 The project will use relational database design,
 transaction management, and query optimization
 techniques to address these challenges.
+
 ## 2. Project Objectives
 
 The primary objective of FitLife Hub is to develop
@@ -108,6 +109,7 @@ the implementation and testing phases.
 
 All performance targets must be validated through
 reproducible experiments and documented test results.
+
 ## 3. Project Scope
 
 The FitLife Hub project focuses on developing
@@ -212,6 +214,7 @@ the initial version of the project:
 - The primary database management system is SQL Server.
 - The application is designed for web browsers.
 - Performance results depend on the testing environment.
+
 ## 4. System Actors
 
 ### 4.1. Actor Identification
@@ -320,6 +323,7 @@ permissions, and data access restrictions.
 - Process sandbox payment transactions.
 - Notify the backend of payment results.
 - Redirect customers to the application.
+
 ### 4.2. Role Permission Matrix
 
 FitLife Hub uses Role-Based Access Control (RBAC)
@@ -356,19 +360,28 @@ responsibilities of each user role.
 |---|---|---|---|---|---|---|---|
 | View personal profile | O | O | O | O | O | O | O |
 | Update personal profile | O | O | O | O | O | O | O |
+| View branch directory | G | G | G | G | G | G | - |
+| Update branch details and services | - | - | - | - | B | G | - |
 | View membership | O | - | B | - | B | G | - |
 | Register members | - | - | B | - | B | - | - |
+| Search member profiles for service | - | - | B | - | B | - | - |
+| View packages | G | G | G | - | B | G | - |
+| Maintain the package catalog | - | - | - | - | - | G | - |
 | Purchase membership | O | - | B | - | - | - | - |
+| Renew membership | O | - | B | - | - | - | - |
 | Request membership suspension | O | - | B | - | - | - | - |
+| Review membership suspension | - | - | - | - | B | - | - |
+| Verify eligibility at service branch | - | - | B | - | B | - | - |
 | Process check-in | - | - | B | - | B | - | - |
 | Process check-out | - | - | B | - | B | - | - |
 | View attendance history | O | - | B | - | B | G | - |
+| View bookable PT slots | G | - | B | - | - | - | - |
 | Create PT booking | O | - | B | - | - | - | - |
 | Cancel PT booking | O | - | B | - | B | - | - |
 | View PT appointments | O | A | B | - | B | - | - |
 | Complete training session | - | A | - | - | - | - | - |
 | Submit trainer review | O | - | - | - | - | - | - |
-| View trainer ratings | - | O | - | - | B | G | - |
+| View trainer ratings | O | O | - | - | B | G | - |
 | View products | G | - | - | B | B | G | - |
 | View inventory | - | - | - | B | B | G | - |
 | Receive stock | - | - | - | - | B | - | - |
@@ -389,12 +402,17 @@ responsibilities of each user role.
 | View revenue reports | - | - | - | - | B | G | - |
 | Compare branches | - | - | - | - | - | G | - |
 | Manage user accounts | - | - | - | - | - | - | G |
+| Manage permitted role assignments | - | - | - | - | - | - | G |
+| View system health | - | - | - | - | - | - | G |
 | Manage technical settings | - | - | - | - | - | - | G |
 | View technical logs | - | - | - | - | - | - | G |
 
 #### Access Control Rules
 
 - All protected operations require authentication.
+- A prospective member may register online. Only authorized staff use the desk enrollment function listed as "Register members".
+- A member can see available PT slots across the chain. Staff schedules stay private.
+- Members can read the reviews they submitted. Trainers can read the ratings they received.
 - The backend must validate permissions for every request.
 - Members can only access their own private records.
 - Trainers can only access authorized training information.
@@ -409,6 +427,26 @@ responsibilities of each user role.
 
 VNPay is an external service and is excluded from
 the interactive user role matrix.
+
+### 4.3. Website Role Mapping
+
+Each signed-in user sees the workspace for their active role.
+The backend checks both the requested action and the data scope.
+
+| Actor | Proposed route | Main screens |
+|---|---|---|
+| AC01 Member | /member | Branches, memberships, bookings, visits, payments, points and reviews |
+| AC02 Personal Trainer | /trainer | Shifts, assigned sessions, attendance confirmation, ratings and personal earnings |
+| AC03 Receptionist | /reception | Member lookup, enrollment, renewals, check-in, check-out and booking assistance |
+| AC04 Sales Staff | /sales | Point of sale, products, inventory, invoices, payments and stock reports |
+| AC05 Branch Manager | /branch | Branch details, staff, approvals, inventory and branch reports |
+| AC06 Company Management | /management | Branch directory, catalogs, comparisons, transfers and compensation |
+| AC07 System Administrator | /admin | Accounts, permitted role assignments, system health and technical logs |
+
+Staff can access their own authorized work and pay information.
+AC08 VNPay exchanges payment information with the backend.
+It has no interactive dashboard in FitLife Hub.
+
 ## 5. Functional Requirements
 
 This section describes the functional requirements
@@ -416,6 +454,19 @@ of each business module.
 
 Each requirement identifies the responsible actors,
 expected system behavior and acceptance criteria.
+Actor IDs follow section 4.1. Permissions and data scopes follow section 4.2.
+"Prospective member" identifies a visitor during enrollment. Automated actions identify the module that triggers them.
+
+### 5.0. Shared Account and Access Functions
+
+| ID | Actor | Required behavior | Acceptance example |
+|---|---|---|---|
+| FR-AUTH-01 | Prospective member | Register a member account using a unique login identifier. | A duplicate identifier creates no second account. Registration alone grants no gym access. |
+| FR-AUTH-02 | AC01–AC07 | Sign in and open an authorized workspace. | An active receptionist reaches the reception workspace. A disabled account cannot sign in. |
+| FR-AUTH-03 | AC01–AC07 | Sign out and end the current session. | Reopening a protected page requires a valid session. |
+| FR-AUTH-04 | AC07 | Manage accounts and permitted role assignments and log administrative changes. | An administrator cannot grant themselves a business role. |
+| FR-AUTH-05 | AC07 | View system health and permitted technical audit records. | A support user can inspect a recorded fault without viewing payroll or revenue. |
+
 ### 5.1. M01 – Branch Management
 
 | ID | Actor | Required behavior | Acceptance example |
@@ -424,9 +475,54 @@ expected system behavior and acceptance criteria.
 | FR-M01-02 | AC01–AC06 | Show the selected branch code, name, address, phone, business hours, services and amenities. | Selecting CN01 shows CN01 details and no internal payroll or revenue data. |
 | FR-M01-03 | AC05, AC06 | Update branch contact details, capacity and daily opening hours within the authorized scope. | A CN01 manager can save 06:00–22:00 for CN01. Invalid hours or a change to CN02 are rejected without changing stored data. |
 | FR-M01-04 | AC05, AC06 | Maintain the services and amenities offered by an authorized branch. | Adding Yoga twice to CN01 produces one entry and does not change CN02. |
+
+### 5.2. M02 – Member Management
+
+A member profile identifies a person across all branches. A member may have a profile before creating an online account or buying a package.
+
+| ID | Actor | Required behavior | Acceptance example |
+|---|---|---|---|
+| FR-M02-01 | Prospective member, AC03, AC05 | Create a profile online or at an authorized desk. Assign a unique member code and record the name, phone, email, national ID, gender, date of birth, registration date and creator. Use synthetic data for the demo. | A receptionist enrolls HV002 at CN01. The profile records who created it and grants no gym access on its own. |
+| FR-M02-02 | AC03, AC05 | Look up a member by code or phone for an authorized service request. Show only the information needed at the desk. | An exact code returns the matching profile. An unknown code returns no results. |
+| FR-M02-03 | AC01 | Allow members to view their own profile and update permitted contact details. | HV002 can edit their own contact details. An attempt to edit HV003 is denied and leaves HV003 unchanged. |
+| FR-M02-04 | AC01, AC03, AC05, AC06 | Show memberships and visit history within the scope defined in section 4.2. | HV002 sees their own visits across branches. A receptionist at CN01 cannot see the visit history at CN02. |
+| FR-M02-05 | Prospective member | Link a new account to an existing unlinked profile only after successful verification through a contact method already on file. Never replace an existing link during registration. | After verification, HV002 sees both prior purchases under the same member code. An invalid or expired code leaves the profile unlinked and reveals no purchase history. |
+
 ### 5.3. M03 – Membership Management
-| Search member profiles for service | - | - | B | - | B | - | - |
-| View packages | G | G | G | - | B | G | - |
-| Maintain the package catalog | - | - | - | - | - | G | - |
-| Renew membership | O | - | B | - | - | - | - |
-| Review membership suspension | - | - | - | - | B | - | - |
+
+A package describes an offer. A membership records one member's purchase of that offer for a specific period. A member may hold several memberships at the same time.
+
+| ID | Actor | Required behavior | Acceptance example |
+|---|---|---|---|
+| FR-M03-01 | AC06 | Maintain package codes, names, service types, durations, included PT sessions, prices and eligible branches. | Changing the catalog price of a six-month Gym package leaves earlier invoice prices unchanged. |
+| FR-M03-02 | AC01, AC03 | Select an eligible package and create a pending membership linked to the member and the corresponding invoice line. | When HV002 orders Yoga, the existing Gym membership remains unchanged. The pending Yoga order grants no access. |
+| FR-M03-03 | System via M05 | Grant access only after full payment is confirmed and the membership period has started. Process repeated confirmations for the same purchase only once. | Partial payment grants no access. A fully paid future membership stays scheduled. A repeated confirmation creates no extra membership or PT sessions. |
+| FR-M03-04 | AC01, AC03 | Create a new period for each renewal and preserve the previous period. For an active membership, start the renewal when the current period ends. | A renewal paid on 20 June for a period ending at 00:00 on 1 July starts at 00:00 on 1 July. Both periods remain in the history. |
+| FR-M03-05 | AC01, AC03, AC05 | Let a member or receptionist request suspension of a specific membership. The authorized branch manager approves or rejects the request. | An approved Gym suspension blocks that membership during the approved interval. Yoga remains available if eligible. A rejected request changes neither membership. |
+| FR-M03-06 | AC01, AC03, AC05, AC06 | Show each membership's start, expiry, status, eligible branches and remaining PT sessions where applicable, within the actor's scope. | At the expiry time, the expired Gym membership stops qualifying for entry. Another active membership can still qualify if it covers the requested service and branch. |
+
+For this version, the start time is inclusive and the expiry time is exclusive. A suspension blocks use only during the approved interval and does not automatically extend the expiry time.
+
+### 5.4. M04 – Check-in and Booking Management
+
+A visit records actual attendance at a branch. A PT booking reserves a trainer and one session from a member's package. Booking a session alone does not create a visit.
+
+#### 5.4.1. Check-in and check-out
+
+| ID | Actor | Required behavior | Acceptance example |
+|---|---|---|---|
+| FR-M04-01 | AC03, AC05 | At the service branch, check whether any fully paid membership covers the requested service, branch and entry time. Exclude suspended periods. Return the decision and reason without disclosing another branch's sales history. | A Gym membership bought at CN01 that covers CN02 allows entry at CN02. At the exact expiry time, deny Gym access if the only other valid membership is Yoga-only. |
+| FR-M04-02 | AC03, AC05 | For an eligible member with no open visit across the chain, create one visit with a unique ID, member, qualifying membership, branch, entry time and gate or device. Leave the exit time empty. | Two simultaneous scans for HV002 produce one open visit. A denied scan creates no successful visit. |
+| FR-M04-03 | AC03, AC05 | Record the exit time on the open visit at the same branch. Reject an exit before entry or a second exit for the same visit. | Entry at 17:00 and exit at 18:15 produce one 75-minute visit. A second exit leaves the original time unchanged. A later entry creates a new visit. |
+
+#### 5.4.2. Personal training bookings
+
+For the first release, all branches use the same fixed 60-minute slots starting on the hour. Each confirmed booking reserves one PT session. Available sessions equal the total allowance minus completed sessions and current reservations.
+
+| ID | Actor | Required behavior | Acceptance example |
+|---|---|---|---|
+| FR-M04-04 | AC01, AC03 | Show available PT slots by branch, date and trainer. A slot must fall entirely within an approved shift at that branch and have no confirmed booking for that trainer. | For an approved 17:00–20:00 shift at CN02 with 18:00–19:00 taken, show only 17:00 and 19:00. An unapproved shift offers no slots. |
+| FR-M04-05 | AC01, AC03 | At confirmation, recheck the approved slot, trainer and member availability across branches, package eligibility for the slot and available PT sessions. Confirm the booking and reserve one session together, or do neither. | If HV001 and HV002 compete for PT01 at 18:00 on the same date, exactly one succeeds. The other receives a conflict and keeps all available sessions. A retry of the same request cannot reserve a second session. |
+| FR-M04-06 | AC01, AC03, AC05 | Allow authorized cancellation of a confirmed booking before its start. Keep the cancelled record and release the slot and reserved session once. | After a valid cancellation, another member can book that slot. Repeating the cancellation releases no extra session. |
+| FR-M04-07 | AC02 | Allow only the assigned trainer to mark a delivered, confirmed session as completed. Convert the reservation into one used session and record one commission event with the trainer, branch and session time for M08. | With one reservation and two sessions available before completion, two remain available afterward. A repeated confirmation causes no extra deduction or commission. |
+| FR-M04-08 | AC01, AC02, AC05, AC06 | Allow a member to review their own completed booking once. Restrict rating visibility to the member's own reviews, the trainer's own ratings and authorized management scopes. | HV002 can review their completed session. HV001 cannot review it. A cancelled booking cannot receive a review. |
