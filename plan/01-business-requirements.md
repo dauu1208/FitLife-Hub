@@ -406,6 +406,12 @@ responsibilities of each user role.
 | View system health | - | - | - | - | - | - | G |
 | Manage technical settings | - | - | - | - | - | - | G |
 | View technical logs | - | - | - | - | - | - | G |
+| Record simulated card payments | - | - | - | B | B | - | - |
+| Maintain the product catalog | - | - | - | - | - | G | - |
+| Generate inventory reports | - | - | - | B | B | G | - |
+| View current loyalty tier | O | - | B | - | B | G | - |
+| View own loyalty transaction history | O | - | - | - | - | - | - |
+| View tier distribution | - | - | - | - | - | G | - |
 
 #### Access Control Rules
 
@@ -560,8 +566,6 @@ An invoice records a sale. Each invoice detail records one package or product li
 - For a membership invoice with several lines, all lines wait for full invoice payment. M03 applies the start date of each package separately.
 - Preserve the original invoice and payment history. Staff cannot overwrite a paid invoice. Refer errors to the branch manager for review. Refunds and post-payment adjustments are outside this first release.
 
-VNPAY integration reference — [Payment gateway documentation](https://sandbox.vnpayment.vn/apis/docs/thanh-toan-pay/pay.html).
-
 #### 5.5.5. Integration Reference
 - [VNPAY Sandbox Documentation](https://sandbox.vnpayment.vn/apis/docs/thanh-toan-pay/pay.html)
 
@@ -648,3 +652,158 @@ Each stock movement must record the product, branch,
 movement type, quantity changes, transaction time,
 responsible operator or system process and related
 business reference when applicable.
+
+### 5.7. M07 – Loyalty Management
+
+The loyalty management module manages reward points,
+membership tiers and eligible spending across all 12 branches.
+
+Members earn points on fully paid invoices.
+The current membership tier depends on eligible spending
+over the last 12 months.
+
+The points balance and membership tier are tracked separately.
+
+#### 5.7.1. Loyalty Points and Transaction History
+
+| ID | Actor | Required behavior | Acceptance example |
+|---|---|---|---|
+| FR-M07-01 | System via M05 | Award one point per full 100,000 VND of eligible invoice value when the invoice first becomes Paid. Count each invoice once, even under concurrent retries. | HD001 earns 25 points on 2,500,000 VND. Partial payments earn no points. Repeated confirmation adds no points or spending. |
+| FR-M07-02 | AC01, AC03, AC05, AC06 | Show the current points balance and membership tier within the scope defined in section 4.2. | HV002 can see their own balance and tier. HV003 cannot see the balance or tier of HV002. |
+| FR-M07-03 | System, AC01 | Record the member, invoice, point change, transaction time and reason for each award. Members can view their own loyalty transaction history. | HV002 sees one entry for HD001 with a change of +25, even if the invoice was paid in two installments. |
+
+#### 5.7.2. Membership Tier Management and Reporting
+
+| ID | Actor | Required behavior | Acceptance example |
+|---|---|---|---|
+| FR-M07-04 | System | Recalculate the membership tier after full payment and when spending leaves the rolling 12-month window, even without a new purchase. Record the previous tier, new tier and effective time of each change. | A spending decrease from 5,500,000 to 2,500,000 VND moves the member from Gold to Silver. The points balance stays unchanged. |
+| FR-M07-05 | AC06 | Report the number and percentage of members in each current membership tier across all branches. Count each member once. | Among 100 members, 60 Silver, 30 Gold and 10 Platinum represent 60%, 30% and 10%. |
+
+#### 5.7.3. Loyalty Point Calculation Rules
+
+- Members earn one reward point for every full 100,000 VND
+  of eligible spending.
+- Eligible spending is calculated from the invoice total
+  after discounts.
+- Eligible purchases include membership packages and products.
+- Points are rounded down separately for each invoice.
+- Unused monetary remainders are not carried forward
+  to another invoice.
+- Points are awarded only when the invoice becomes fully paid.
+- Failed and pending payment attempts do not generate points.
+- Partially paid invoices do not generate points.
+- Each eligible invoice can generate only one reward award.
+- Duplicate payment notifications must not generate
+  duplicate loyalty points.
+- All loyalty transactions must be traceable to their
+  original business references.
+- Point redemption and point expiration are outside
+  the scope of the first release.
+
+The reward point calculation is defined as follows.
+
+`EarnedPoints = FLOOR(EligibleAmount / 100000)`
+
+| Eligible Amount (VND) | Earned Points |
+|---:|---:|
+| 50,000 | 0 |
+| 100,000 | 1 |
+| 250,000 | 2 |
+| 850,000 | 8 |
+| 1,500,000 | 15 |
+| 2,500,000 | 25 |
+
+#### 5.7.4. Membership Tier Classification
+
+Membership tiers are determined by eligible spending
+within a rolling 12-month period.
+
+The following thresholds are proposed for the first release
+and can be configured according to business policies.
+
+| Tier | Minimum Spending (VND) | Maximum Spending (Exclusive) |
+|---|---:|---:|
+| Silver | 0 | 5,000,000 |
+| Gold | 5,000,000 | 10,000,000 |
+| Platinum | 10,000,000 | No upper limit |
+
+- New members start with the Silver tier and zero points.
+- Membership tier classification uses eligible spending
+  rather than the current reward point balance.
+- The full eligible invoice amount contributes to tier spending,
+  including amounts below 100,000 VND.
+- Spending is aggregated across all branches.
+- The payment date is the date on which the invoice
+  first becomes fully paid.
+- All business dates are evaluated in Vietnam local time.
+- For a given evaluation date, eligible payment dates must
+  be later than the date 12 calendar months earlier
+  and no later than the evaluation date.
+- Membership tiers must be updated after eligible purchases.
+- Membership tiers must also be updated when historical
+  spending leaves the rolling 12-month period.
+- Every membership tier change must be recorded.
+- A membership tier downgrade does not automatically
+  reduce the reward point balance.
+
+#### 5.7.5. Loyalty Data Consistency
+
+The system must maintain consistency between invoices,
+loyalty transactions, point balances and membership tiers.
+
+- Each member must have one loyalty account.
+- The loyalty point balance must match the recorded
+  loyalty transactions.
+- Eligible spending must match the corresponding
+  fully paid invoice amounts within the evaluation period.
+- Concurrent payment confirmations must not create
+  duplicate loyalty transactions.
+- A failed database operation must not leave partially
+  updated loyalty records.
+- Historical loyalty transactions must remain available
+  for auditing and verification.
+
+#### 5.7.6. Performance Considerations
+
+The loyalty management module must support efficient
+point accumulation and membership tier calculation
+as transaction volume increases.
+
+The proposed optimization approach includes:
+
+- Maintaining the current loyalty point balance.
+- Maintaining the current membership tier.
+- Aggregating eligible spending by member and business date.
+- Incrementally updating eligible spending after payment.
+- Removing expired spending from the rolling calculation.
+- Avoiding repeated aggregation of the entire invoice
+  history during checkout.
+- Comparing optimized results with reference calculations
+  based on original invoice records.
+
+Performance improvements will be evaluated through
+reproducible benchmark tests during the physical
+database design and implementation phases.
+
+#### 5.7.7. Acceptance Scenario
+
+Assume that member HV002 has the following two fully
+paid invoices and no other loyalty transactions.
+
+| Full Payment Date | Invoice ID | Eligible Amount (VND) | Points Earned |
+|---|---|---:|---:|
+| 2025-12-31 | HD000 | 3,000,000 | 30 |
+| 2026-12-30 | HD001 | 2,500,000 | 25 |
+
+The expected membership tier classification is shown below.
+
+| Evaluation Date | Eligible Spending (VND) | Points Balance | Current Tier |
+|---|---:|---:|---|
+| 2026-12-30 | 5,500,000 | 55 | Gold |
+| 2026-12-31 | 2,500,000 | 55 | Silver |
+
+The first invoice leaves the rolling 12-month period
+on December 31, 2026.
+
+The membership tier changes from Gold to Silver,
+while the accumulated reward points remain unchanged.
