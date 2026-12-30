@@ -1,0 +1,26 @@
+# Node.js
+node_modules/
+
+# Environment variables
+.env
+.env.*
+!.env.example
+
+# SQL Server
+*.mdf
+*.ldf
+*.ndf
+*.bak
+
+# Log files
+*.log
+
+# VS Code
+.vscode/
+
+# Operating system
+.DS_Store
+Thumbs.db
+
+# Test reports
+coverage/
