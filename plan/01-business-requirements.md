@@ -409,6 +409,13 @@ responsibilities of each user role.
 
 VNPay is an external service and is excluded from
 the interactive user role matrix.
+## 5. Functional Requirements
+
+This section describes the functional requirements
+of each business module.
+
+Each requirement identifies the responsible actors,
+expected system behavior and acceptance criteria.
 ### 5.1. M01 – Branch Management
 
 | ID | Actor | Required behavior | Acceptance example |
@@ -417,3 +424,9 @@ the interactive user role matrix.
 | FR-M01-02 | AC01–AC06 | Show the selected branch code, name, address, phone, business hours, services and amenities. | Selecting CN01 shows CN01 details and no internal payroll or revenue data. |
 | FR-M01-03 | AC05, AC06 | Update branch contact details, capacity and daily opening hours within the authorized scope. | A CN01 manager can save 06:00–22:00 for CN01. Invalid hours or a change to CN02 are rejected without changing stored data. |
 | FR-M01-04 | AC05, AC06 | Maintain the services and amenities offered by an authorized branch. | Adding Yoga twice to CN01 produces one entry and does not change CN02. |
+### 5.3. M03 – Membership Management
+| Search member profiles for service | - | - | B | - | B | - | - |
+| View packages | G | G | G | - | B | G | - |
+| Maintain the package catalog | - | - | - | - | - | G | - |
+| Renew membership | O | - | B | - | - | - | - |
+| Review membership suspension | - | - | - | - | B | - | - |
