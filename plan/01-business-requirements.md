@@ -562,7 +562,7 @@ For the first release, all branches use the same fixed 60-minute slots starting 
 | FR-M04-05 | AC01, AC03 | At confirmation, recheck the approved slot, trainer and member availability across branches, package eligibility for the slot and available PT sessions. Confirm the booking and reserve one session together, or do neither. | If HV001 and HV002 compete for PT01 at 18:00 on the same date, exactly one succeeds. The other receives a conflict and keeps all available sessions. A retry of the same request cannot reserve a second session. |
 | FR-M04-06 | AC01, AC03, AC05 | Allow authorized cancellation of a confirmed booking before its start. Keep the cancelled record and release the slot and reserved session once. | After a valid cancellation, another member can book that slot. Repeating the cancellation releases no extra session. |
 | FR-M04-07 | AC02 | Allow only the assigned trainer to mark a delivered, confirmed session as completed. Convert the reservation into one used session and record one commission event with the trainer, branch and session time for M08. | With one reservation and two sessions available before completion, two remain available afterward. A repeated confirmation causes no extra deduction or commission. |
-| FR-M04-08 | AC01, AC02, AC05, AC06 | Allow a member to review their own completed booking once. Restrict rating visibility to the member's own reviews, the trainer's own ratings and authorized management scopes. | HV002 can review their completed session. HV001 cannot review it. A cancelled booking cannot receive a review. |
+| FR-M04-09 | AC01, AC02, AC03, AC05 | List PT appointments by date and status. Members see their own bookings, trainers see assigned bookings, and receptionists and branch managers see bookings at their branch. | HV002 sees their own booking with PT01. PT02 cannot see it. A CN01 receptionist cannot list CN02 bookings. |
 
 ### 5.5. M05 – Sales and Payment Management
 
@@ -588,7 +588,7 @@ An invoice records a sale. Each invoice detail records one package or product li
 | ID | Actor | Required behavior | Acceptance example |
 |---|---|---|---|
 | FR-M05-06 | System | Count only successful payments. Update the balance and invoice status together. When an invoice first becomes paid, notify M03 for purchased memberships, M06 for sold products and M07 for eligible rewards once. | After P03 succeeds, HD001 has a zero balance. Gym starts today and becomes Active. Yoga starts next month and remains Scheduled. Repeated confirmation grants no extra benefits. |
-| FR-M05-07 | AC01, AC04, AC05, AC06 | Show invoice totals, payment attempts, results and the balance within the authorized scope. Members see their own history, sales staff and managers see their branch, and company management has system-wide access. | HV002 sees three attempts for HD001, including the failed card attempt. HV003 cannot see HD001. A CN02 cashier cannot view CN01 payment history. |
+| FR-M05-07 | AC01, AC03, AC04, AC05, AC06 | Members can view their own invoices and payment history. Receptionists can view invoice summaries at their branch without access to payment attempts. Sales staff and branch managers can view both at their branch. Company management can view both across branches. | A CN01 receptionist can see the total, balance and status of HD001 but cannot list its payment attempts. HV003 and CN02 sales staff cannot view HD001. |
 
 #### 5.5.4. Rules for the first release
 
@@ -1317,9 +1317,9 @@ The invoice contains the following payment attempts.
 
 | Payment Date | Payment ID | Status | Amount (VND) |
 |---|---|---|---:|
-| 2027-01-31 | P01 | Success | 300,000 |
-| 2027-01-31 | P02 | Failed | 600,000 |
-| 2027-02-01 | P03 | Success | 600,000 |
+| 2027-01-31 | HD009-P01 | Success | 300,000 |
+| 2027-01-31 | HD009-P02 | Failed | 600,000 |
+| 2027-02-01 | HD009-P03 | Success | 600,000 |
 
 The expected reporting results are as follows.
 
@@ -1506,6 +1506,24 @@ referential integrity and business constraints.
 The proposed dataset sizes may be adjusted during
 physical database design while preserving the minimum
 benchmark requirements.
+
+#### 6.2.3. Proposed Peak-hour Request Distribution
+
+| Request Type | Request Count | Expected Outcome |
+|---|---:|---|
+| Eligible members without an open visit | 10,200 | Successful check-in |
+| Expired or suspended memberships without another eligible package | 400 | Access denied |
+| Duplicate scans during an existing open visit | 200 | No additional visit |
+| Total | 10,800 | 10,200 successful visits |
+
+The proposed workload is distributed across 12 branches
+between 17:00 and 20:00.
+
+The test must distinguish total requests, successful visits,
+expected business rejections and unexpected system failures.
+
+Additional burst tests must be executed separately
+to evaluate simultaneous request handling.
 
 ### 6.3. Concurrency Requirements
 
@@ -1781,24 +1799,6 @@ recorded experimental evidence.
 
 The optimized implementation must preserve
 the required business behavior and data accuracy.
-
-#### 6.2.3. Proposed Peak-hour Request Distribution
-
-| Request Type | Request Count | Expected Outcome |
-|---|---:|---|
-| Eligible members without an open visit | 10,200 | Successful check-in |
-| Expired or suspended memberships without another eligible package | 400 | Access denied |
-| Duplicate scans during an existing open visit | 200 | No additional visit |
-| Total | 10,800 | 10,200 successful visits |
-
-The proposed workload is distributed across 12 branches
-between 17:00 and 20:00.
-
-The test must distinguish total requests, successful visits,
-expected business rejections and unexpected system failures.
-
-Additional burst tests must be executed separately
-to evaluate simultaneous request handling.
 
 ## 7. Operational Problem Analysis
 
@@ -2293,7 +2293,12 @@ The evaluation must measure:
 
 Acceptance criteria:
 
-- Each eligible invoice produces exactly one reward award.
+- Count each eligible fully paid invoice once toward
+  rolling spending.
+- Award points once per invoice when the calculated
+  amount is positive.
+- A 50,000 VND invoice adds 50,000 VND to eligible
+  spending and earns zero points.
 - Stored balances match reference calculations.
 - Expired spending is removed from rolling spending.
 - Tier downgrades preserve accumulated reward points.
