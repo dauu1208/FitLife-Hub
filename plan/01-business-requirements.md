@@ -182,12 +182,20 @@ and performance optimization.
 
 #### Dashboard and Reporting
 
-- Revenue statistics
+- Branch-level operational dashboards
+- Company-wide management dashboards
+- Daily, monthly, quarterly and annual revenue statistics
+- Payment collection reports
 - Member attendance statistics
+- Hourly check-in and occupancy reports
+- Best-selling product and package reports
 - Inventory reports
 - Trainer performance reports
-- Branch performance comparison
+- Branch performance comparisons
 - Membership expiration reports
+- Inactive member reports
+- Loyalty tier distribution reports
+- Employee compensation reports
 
 #### Database Management and Optimization
 
@@ -431,6 +439,10 @@ responsibilities of each user role.
 | Approve or reject leave | - | - | - | - | B | - | - |
 | View branch assignment history | - | - | - | - | B | G | - |
 | View trainer performance reports | - | - | - | - | B | G | - |
+| View management dashboard | - | - | - | - | B | G | - |
+| View hourly attendance and occupancy | - | - | - | - | B | G | - |
+| View product and package rankings | - | - | - | - | B | G | - |
+| View expiring memberships and inactive members | - | - | - | - | B | G | - |
 
 #### Access Control Rules
 
@@ -551,6 +563,7 @@ For the first release, all branches use the same fixed 60-minute slots starting 
 | FR-M04-06 | AC01, AC03, AC05 | Allow authorized cancellation of a confirmed booking before its start. Keep the cancelled record and release the slot and reserved session once. | After a valid cancellation, another member can book that slot. Repeating the cancellation releases no extra session. |
 | FR-M04-07 | AC02 | Allow only the assigned trainer to mark a delivered, confirmed session as completed. Convert the reservation into one used session and record one commission event with the trainer, branch and session time for M08. | With one reservation and two sessions available before completion, two remain available afterward. A repeated confirmation causes no extra deduction or commission. |
 | FR-M04-08 | AC01, AC02, AC05, AC06 | Allow a member to review their own completed booking once. Restrict rating visibility to the member's own reviews, the trainer's own ratings and authorized management scopes. | HV002 can review their completed session. HV001 cannot review it. A cancelled booking cannot receive a review. |
+
 ### 5.5. M05 – Sales and Payment Management
 
 An invoice records a sale. Each invoice detail records one package or product line at its selling price. Each payment records one attempt to collect money for that invoice. All amounts below are in VND.
@@ -826,6 +839,7 @@ on December 31, 2026.
 
 The membership tier changes from Gold to Silver,
 while the accumulated reward points remain unchanged.
+
 ### 5.8. M08 – Human Resource Management
 
 The Human Resource Management module manages employee
@@ -883,7 +897,7 @@ The assignment validity condition is defined as follows.
 
 AND
 
-`ValidTo > SessionStartTime OR ValidTo IS NULL`
+(`ValidTo > SessionStartTime OR ValidTo IS NULL`)
 
 Historical branch assignments must be determined using
 the effective time of the training session.
@@ -1038,3 +1052,329 @@ its original branch attribution to CN01.
 
 Reprocessing BK02 must leave both branch commission totals
 and monthly earnings unchanged.
+
+### 5.9. Dashboard and Reporting
+
+The Dashboard and Reporting functions provide operational
+and management information across all 12 FitLife Hub branches.
+
+These functions combine data from the eight core business
+modules to support monitoring, performance analysis
+and management decisions.
+
+Each dashboard metric must link to a corresponding report
+using the same filters and access permissions.
+
+#### 5.9.1. Dashboard Access and Data Scope
+
+| Actor | Proposed Route | Data Scope |
+|---|---|---|
+| AC05 - Branch Manager | /branch/dashboard | Assigned branch only |
+| AC06 - Company Management | /management/dashboard | All 12 branches and branch comparisons |
+
+- Dashboard access requires authentication and authorization.
+- Branch managers can access authorized data within their branch.
+- Company management can access system-wide business information.
+- System administrators cannot access business revenue
+  or employee compensation reports.
+- Access restrictions must be enforced by the backend.
+- Dashboard summaries and detailed reports must follow
+  the same permission rules.
+- The selected branch, reporting period and last refresh
+  time must be displayed.
+- All reporting dates and times use Vietnam local time.
+- Reporting periods include the start time and exclude
+  the end time.
+
+#### 5.9.2. Functional Reporting Requirements
+
+| ID | Actor | Required behavior | Acceptance example |
+|---|---|---|---|
+| FR-RPT-01 | AC05, AC06 | Show payment collections and net sales separately by day, month, quarter and year. Only AC06 can compare branches. | HD009 has two invoice lines and two successful payments of 300,000 and 600,000 VND. Total collections are 900,000 VND. |
+| FR-RPT-02 | AC05, AC06 | Show hourly check-in counts, the underlying visit list and occupancy at each hour boundary by branch. Exclude denied scans. | With 10 people already inside, 30 entries and 20 exits leave 20 people. A capacity of 100 gives 20% occupancy. |
+| FR-RPT-03 | AC05, AC06 | Rank products and packages separately by units sold. Allow AC06 to rank packages by net sales across all branches for the last six complete calendar months. | A package selling 5 units for 5,000,000 VND ranks above one selling 10 units for 4,000,000 VND by value, but below it by quantity. |
+| FR-RPT-04 | AC05, AC06 | List expiring memberships and inactive members using configurable day thresholds and authorized branch scopes. | A membership expiring in 10 days is excluded from the 7-day list and included in the 14-day list. A visit at another branch yesterday prevents an inactivity alert. |
+
+#### 5.9.3. Branch Dashboard
+
+The branch dashboard provides operational information
+for the assigned branch.
+
+| Metric | Description | Proposed Visualization |
+|---|---|---|
+| DailyCollections | Total successful payments collected today. | KPI Card |
+| DailyNetSales | Net value of invoices first fully paid today. | KPI Card |
+| DailyCheckIns | Number of successful check-ins today. | KPI Card |
+| ActiveVisits | Number of members currently inside the branch. | KPI Card |
+| OccupancyRate | Current active visits divided by branch capacity. | Progress Bar |
+| ExpiringMemberships | Number of memberships approaching expiration. | KPI Card |
+| RevenueTrend | Net sales over the selected reporting period. | Line Chart |
+| HourlyAttendance | Successful check-ins grouped by hour. | Bar Chart |
+| TopProducts | Best-selling products by quantity. | Horizontal Bar Chart |
+| TopPackages | Best-selling service packages by quantity. | Horizontal Bar Chart |
+| TrainerPerformance | Completed sessions, reviews and commissions. | Data Table |
+| InventoryStatus | Current stock quantities and availability. | Data Table |
+| InactiveMembers | Members with no recent visits. | Data Table |
+
+#### 5.9.4. Company Management Dashboard
+
+The company management dashboard provides centralized
+business information and comparisons across all branches.
+
+| Metric | Description | Proposed Visualization |
+|---|---|---|
+| TotalCollections | Total successful payments across all branches. | KPI Card |
+| TotalNetSales | Total net sales across all branches. | KPI Card |
+| TotalBranches | Number of configured branches. | KPI Card |
+| TotalMembers | Number of unique registered members. | KPI Card |
+| TotalEmployees | Number of active employees. | KPI Card |
+| BranchRevenueComparison | Net sales grouped by branch. | Bar Chart |
+| RevenueTrend | Net sales over the selected period. | Line Chart |
+| MembershipTierDistribution | Distribution of Silver, Gold and Platinum members. | Donut Chart |
+| TopRevenuePackages | Service packages ranked by net sales. | Bar Chart |
+| TrainerPerformance | Trainer performance across branches. | Data Table |
+| PayrollSummary | Base salaries and eligible commissions. | Data Table |
+| InventorySummary | Inventory quantities across branches. | Data Table |
+
+#### 5.9.5. Revenue and Sales Calculation Rules
+
+The system distinguishes payment collections from net sales.
+
+Payment Collections:
+
+- Include successful payment transactions only.
+- Exclude failed and pending payment attempts.
+- Count each successful payment exactly once.
+- Use the payment success time for reporting.
+- Attribute payments to the branch that issued the invoice.
+- Include successful partial payments in collection reports.
+
+Net Sales:
+
+- Include invoices that have reached the Paid status.
+- Use the final invoice amount after discounts.
+- Count each fully paid invoice exactly once.
+- Use the date the invoice first became fully paid.
+- Attribute sales to the branch that issued the invoice.
+- Exclude unpaid and partially paid invoices.
+
+These definitions are business reporting conventions
+for the first release of the simulation.
+
+Product and Package Rankings:
+
+- Rank products and service packages separately.
+- Calculate sales quantity using fully paid invoice lines.
+- Calculate net sales using line amounts after discounts.
+- Allocate invoice-level discounts proportionally
+  to the original line amounts.
+- Assign any rounding difference to the last eligible line
+  so the net line amounts match the invoice total.
+- Support package revenue rankings for the last six
+  complete calendar months.
+- Prevent duplicate aggregation when combining invoice
+  details and payment transactions.
+
+#### 5.9.6. Attendance and Occupancy Rules
+
+Attendance reports must use successful check-in records.
+
+- Each valid check-in represents one visit.
+- Rejected access attempts must not increase attendance counts.
+- Duplicate scans must not create duplicate successful visits.
+- Attendance reports must support branch and date filters.
+- Hourly attendance must be grouped by entry time.
+- Occupancy must be calculated using visits that are active
+  at the selected reporting time.
+- Historical occupancy must include visitors who entered
+  before the reporting period and had not yet left.
+- A visitor who checks out exactly at the reporting time
+  is excluded from the active visit count.
+
+The occupancy calculation is defined as follows.
+
+`OccupancyRate = (ActiveVisits / BranchCapacity) * 100`
+
+The active visit condition is defined as follows.
+
+`CheckInTime <= ReportTime AND (CheckOutTime IS NULL OR CheckOutTime > ReportTime)`
+
+If branch capacity is missing or zero, the system must
+display the occupancy rate as unavailable.
+
+#### 5.9.7. Membership Monitoring Reports
+
+The system provides reports for membership expiration
+and member inactivity.
+
+Expiring Memberships:
+
+- Include active memberships approaching their expiration date.
+- Support configurable expiration thresholds.
+- Provide predefined thresholds of 7, 14 and 30 days.
+- Use 7 days as the default threshold.
+- Exclude memberships that have already expired.
+- Display the member code, member name, package name,
+  expiration date and remaining days.
+- Display one record per qualifying membership.
+
+Inactive Members:
+
+- Use 30 days as the default inactivity threshold.
+- Allow authorized users to change the threshold.
+- Include members with an active membership that has
+  been active for at least the selected threshold.
+- Check attendance across all branches before determining
+  whether a member is inactive.
+- Include eligible members who have never checked in.
+- Display each inactive member only once.
+- Restrict branch-level results to qualifying memberships
+  issued by the authorized branch.
+- Do not expose detailed attendance records from
+  unauthorized branches.
+
+#### 5.9.8. Cross-module Report Integration
+
+Reporting functions reuse existing business data
+and calculation rules from the core modules.
+
+| Source Module | Reporting Information |
+|---|---|
+| M01 - Branch Management | Branch details, business hours and capacity |
+| M02 - Member Management | Member profiles and registration information |
+| M03 - Membership Management | Package purchases and membership expiration |
+| M04 - Check-in and Booking | Attendance, occupancy and training sessions |
+| M05 - Sales and Payment | Invoices, payment collections and net sales |
+| M06 - Inventory Management | Stock balances, reservations and movements |
+| M07 - Loyalty Management | Loyalty balances and membership tier distribution |
+| M08 - Human Resource Management | Employee assignments, salaries, commissions and trainer performance |
+
+The following existing requirements must be reused.
+
+- FR-M02-04 for authorized membership and attendance history.
+- FR-M06-06 for inventory reporting.
+- FR-M07-05 for membership tier distribution.
+- FR-M08-07 for authorized compensation information.
+- FR-M08-08 for trainer performance reporting.
+
+#### 5.9.9. Reporting Performance Considerations
+
+The reporting system must support increasing data volumes
+across all 12 branches.
+
+The proposed optimization techniques include:
+
+- Indexing frequently filtered and joined attributes.
+- Partitioning large check-in tables by month.
+- Maintaining daily branch sales summaries.
+- Maintaining hourly branch attendance summaries.
+- Maintaining opening and closing occupancy counts.
+- Incrementally updating reporting summaries.
+- Using stored procedures for frequently executed reports.
+- Using views to organize reusable reporting queries.
+- Avoiding unnecessary joins and duplicate aggregation.
+- Supporting date range and branch filters.
+
+The proposed summary tables include:
+
+| Table | Purpose |
+|---|---|
+| BRANCH_DAILY_SALES | Daily collections and net sales by branch. |
+| BRANCH_HOURLY_ATTENDANCE | Hourly entries, exits and occupancy counts by branch. |
+| PRODUCT_DAILY_SALES | Daily product sales quantities and net values by branch. |
+| PACKAGE_DAILY_SALES | Daily package sales quantities and net values by branch. |
+
+Summary tables must remain consistent with original
+transaction records.
+
+The proposed optimizations will be evaluated during
+physical database design and implementation.
+
+#### 5.9.10. Reporting Acceptance Scenarios
+
+##### Scenario 1 - Payment Collections and Net Sales
+
+Invoice HD009 contains the following service packages.
+
+| Package | Original Amount (VND) | Allocated Discount (VND) | Net Amount (VND) |
+|---|---:|---:|---:|
+| Gym | 600,000 | 60,000 | 540,000 |
+| Yoga | 400,000 | 40,000 | 360,000 |
+| Total | 1,000,000 | 100,000 | 900,000 |
+
+The invoice contains the following payment attempts.
+
+| Payment Date | Payment ID | Status | Amount (VND) |
+|---|---|---|---:|
+| 2027-01-31 | P01 | Success | 300,000 |
+| 2027-01-31 | P02 | Failed | 600,000 |
+| 2027-02-01 | P03 | Success | 600,000 |
+
+The expected reporting results are as follows.
+
+| Reporting Period | Collections (VND) | Net Sales (VND) |
+|---|---:|---:|
+| January 2027 | 300,000 | 0 |
+| February 2027 | 600,000 | 900,000 |
+| Total | 900,000 | 900,000 |
+
+The failed payment must not contribute to collected amounts.
+Joining invoice details must not duplicate payment amounts.
+
+##### Scenario 2 - Branch Occupancy
+
+Assume that branch CN01 has a capacity of 100 members.
+
+| Metric | Value |
+|---|---:|
+| Members inside before 17:00 | 10 |
+| Successful entries from 17:00 to before 18:00 | 30 |
+| Exits from 17:00 to before 18:00 | 20 |
+| Active visits at 18:00 | 20 |
+| Branch capacity | 100 |
+| Expected occupancy rate | 20% |
+
+No additional entry or exit occurs exactly at 18:00
+in this example.
+
+##### Scenario 3 - Branch Access Restrictions
+
+- A CN01 manager can view authorized CN01 reports.
+- A CN01 manager cannot access CN02 revenue reports.
+- Company management can compare CN01 and CN02.
+- A system administrator cannot access business revenue
+  or employee compensation reports.
+- Unauthorized access attempts must be rejected
+  by the backend.
+
+#### 5.9.11. Performance Validation
+
+The following reporting queries will be evaluated
+during database performance testing.
+
+| Benchmark ID | Reporting Query |
+|---|---|
+| RPT-B01 | Monthly branch revenue |
+| RPT-B02 | Hourly branch attendance |
+| RPT-B03 | Historical branch occupancy |
+| RPT-B04 | Best-selling products |
+| RPT-B05 | Top-revenue service packages |
+| RPT-B06 | Cross-branch revenue comparison |
+| RPT-B07 | Expiring memberships |
+| RPT-B08 | Inactive members |
+
+Each benchmark must compare baseline and optimized queries
+using the same dataset, parameters and reporting period.
+
+The evaluation must include:
+
+- Query execution time.
+- CPU time.
+- Logical reads.
+- Query execution plans.
+- Additional storage requirements.
+- Data maintenance overhead.
+- Result correctness.
+
+Optimized reporting queries must produce results
+consistent with verified baseline calculations.
