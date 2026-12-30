@@ -526,3 +526,125 @@ For the first release, all branches use the same fixed 60-minute slots starting 
 | FR-M04-06 | AC01, AC03, AC05 | Allow authorized cancellation of a confirmed booking before its start. Keep the cancelled record and release the slot and reserved session once. | After a valid cancellation, another member can book that slot. Repeating the cancellation releases no extra session. |
 | FR-M04-07 | AC02 | Allow only the assigned trainer to mark a delivered, confirmed session as completed. Convert the reservation into one used session and record one commission event with the trainer, branch and session time for M08. | With one reservation and two sessions available before completion, two remain available afterward. A repeated confirmation causes no extra deduction or commission. |
 | FR-M04-08 | AC01, AC02, AC05, AC06 | Allow a member to review their own completed booking once. Restrict rating visibility to the member's own reviews, the trainer's own ratings and authorized management scopes. | HV002 can review their completed session. HV001 cannot review it. A cancelled booking cannot receive a review. |
+### 5.5. M05 – Sales and Payment Management
+
+An invoice records a sale. Each invoice detail records one package or product line at its selling price. Each payment records one attempt to collect money for that invoice. All amounts below are in VND.
+
+#### 5.5.1. Invoices and item lines
+
+| ID | Actor | Required behavior | Acceptance example |
+|---|---|---|---|
+| FR-M05-01 | AC01, AC03, AC04, AC05 | Generate a membership invoice for a member purchase or receptionist-assisted enrollment. Sales staff and branch managers can issue retail invoices at their branch. Record the member, branch, creator, issue time and item lines. | At CN01, receptionist NV003 enrolls HV002 in Gym and Yoga. HD001 has one creator and two separate lines. Each pending membership links to its own line. |
+| FR-M05-02 | System | Calculate each line from quantity and the unit price at sale time. Apply eligible discounts once and retain those prices and discounts on the invoice. | Gym at 1,500,000 plus Yoga at 1,200,000 less a 200,000 invoice discount gives a total of 2,500,000. Later price changes leave HD001 unchanged. |
+
+#### 5.5.2. Payment attempts and confirmation
+
+| ID | Actor | Required behavior | Acceptance example |
+|---|---|---|---|
+| FR-M05-03 | AC04, AC05 | At the authorized branch, record each cash or simulated card attempt with its invoice, amount, method, operator, time and result. Keep unsuccessful attempts in the history. | NV004 receives 500,000 in cash for HD001. A simulated card attempt for 2,000,000 fails. The collected amount remains 500,000 and the invoice creator remains NV003. |
+| FR-M05-04 | AC01, AC04, AC08 | Create a pending VNPAY Sandbox attempt with its own unique reference and expected amount. Redirect the customer to VNPAY. The return page displays the current result without changing payment records. | P03 requests the remaining 2,000,000 for HD001. If the browser returns before confirmation, the page shows that confirmation is pending. |
+| FR-M05-05 | AC08, System | Verify the IPN signature, merchant, attempt reference, expected amount and gateway result. Record a verified outcome once. Ignore duplicate effects and flag invalid or conflicting notifications for review. | An amount mismatch leaves P03 pending. A verified success for 2,000,000 settles P03 even if the browser is closed. A repeated IPN creates no new payment. |
+
+#### 5.5.3. Invoice balance and history
+
+| ID | Actor | Required behavior | Acceptance example |
+|---|---|---|---|
+| FR-M05-06 | System | Count only successful payments. Update the balance and invoice status together. When an invoice first becomes paid, notify M03 for purchased memberships, M06 for sold products and M07 for eligible rewards once. | After P03 succeeds, HD001 has a zero balance. Gym starts today and becomes Active. Yoga starts next month and remains Scheduled. Repeated confirmation grants no extra benefits. |
+| FR-M05-07 | AC01, AC04, AC05, AC06 | Show invoice totals, payment attempts, results and the balance within the authorized scope. Members see their own history, sales staff and managers see their branch, and company management has system-wide access. | HV002 sees three attempts for HD001, including the failed card attempt. HV003 cannot see HD001. A CN02 cashier cannot view CN01 payment history. |
+
+#### 5.5.4. Rules for the first release
+
+- One invoice can have multiple payments. The invoice is Unpaid before any successful collection, PartiallyPaid after a partial collection and Paid when the total is covered.
+- Reject a new payment request if its amount is zero, negative or greater than the remaining balance. Allow at most one unresolved payment attempt per invoice. If the browser times out, keep the attempt pending for verification with the provider before allowing another payment.
+- A new attempt after a confirmed failure gets a new payment reference. A repeated notification for an existing attempt reuses that attempt. Concurrent confirmations must preserve the same balance as a single confirmation.
+- For a membership invoice with several lines, all lines wait for full invoice payment. M03 applies the start date of each package separately.
+- Preserve the original invoice and payment history. Staff cannot overwrite a paid invoice. Refer errors to the branch manager for review. Refunds and post-payment adjustments are outside this first release.
+
+VNPAY integration reference — [Payment gateway documentation](https://sandbox.vnpayment.vn/apis/docs/thanh-toan-pay/pay.html).
+
+#### 5.5.5. Integration Reference
+- [VNPAY Sandbox Documentation](https://sandbox.vnpayment.vn/apis/docs/thanh-toan-pay/pay.html)
+
+### 5.6. M06 – Inventory Management
+
+The inventory management module manages product information,
+branch-level stock quantities, stock reservations and inventory
+movements across all 12 branches.
+
+Each product has one catalog entry. Each branch that carries
+the product maintains its own stock record.
+
+A product line on a retail invoice uses inventory from
+the branch that issued the invoice.
+
+#### 5.6.1. Product Catalog and Branch Stock
+
+| ID | Actor | Required behavior | Acceptance example |
+|---|---|---|---|
+| FR-M06-01 | AC06 | Maintain unique product codes, names, categories and current selling prices. Preserve the price recorded on each previous invoice line. | Creating a second product with code SP01 is rejected. Changing the current price of SP01 leaves past sales unchanged. |
+| FR-M06-02 | AC01, AC04, AC05, AC06 | Show product names and prices. Show stock quantities only to authorized staff within their permitted scope. | A member sees the price of SP01. Sales staff at CN01 can see the quantity at CN01 but cannot see the quantity at CN02. |
+| FR-M06-03 | AC05 | Receive stock or record a justified adjustment for the assigned branch. Keep the product, branch, quantity change, reason, time and operator. An adjustment cannot reduce stock below the reserved quantity. | Receiving 10 units at CN01 increases its stock from 5 to 15. CN02 stays unchanged. An adjustment to 1 unit while 2 are reserved is rejected. |
+
+#### 5.6.2. Stock Reservations and Sales
+
+| ID | Actor | Required behavior | Acceptance example |
+|---|---|---|---|
+| FR-M06-04 | System via M05 | On retail order confirmation, check and reserve the available units for all product lines together. If any line lacks stock, reject the order without changing any reservation. Prevent concurrent orders from reserving the same unit. | With 5 bottles on hand and 2 reserved, a new request for 4 is rejected. If two orders compete for the last available bottle, exactly one succeeds. |
+| FR-M06-05 | System via M05 | When the invoice becomes fully paid, deduct the held quantity from both on-hand and reserved stock exactly once per product line. Release an unpaid reservation on valid cancellation or expiry. Keep the invoice line reference for each change. | Selling 2 reserved bottles changes on-hand stock from 5 to 3 and reserved stock from 2 to 0. A duplicate payment notification leaves those values unchanged. Cancelling the unpaid order instead leaves 5 on hand and 0 reserved. |
+
+#### 5.6.3. Inventory Reporting
+
+| ID | Actor | Required behavior | Acceptance example |
+|---|---|---|---|
+| FR-M06-06 | AC04, AC05, AC06 | Report on-hand, reserved and available quantities by product and branch. Match closing balances to the recorded movements. Restrict branch staff to their own branch and allow company management to compare branches. | With 5 bottles on hand and 2 reserved at CN01 and 8 on hand and none reserved at CN02, the company report shows 11 available. CN01 staff see only the 3 available at CN01. |
+
+#### 5.6.4. Inventory Quantity Definitions
+
+| Attribute | Description |
+|---|---|
+| QuantityOnHand | The physical quantity currently held at a branch. |
+| ReservedQuantity | The quantity reserved for confirmed orders that have not yet been completed. |
+| AvailableQuantity | The quantity that remains available for new orders. |
+
+The available quantity is calculated using the following formula.
+
+`AvailableQuantity = QuantityOnHand - ReservedQuantity`
+
+#### 5.6.5. Business Rules
+
+- Each product must have a unique product code.
+- Each branch maintains independent stock records.
+- Each branch and product combination must be unique.
+- Inventory quantities cannot be negative.
+- Reserved quantity cannot exceed the physical quantity.
+- Stock reservations must prevent overselling.
+- A reservation reduces the available quantity.
+- Physical stock is deducted when the sale is completed.
+- An unpaid order may release its reservation only when
+  cancellation or expiry is confirmed and no payment
+  remains unresolved.
+- A failed payment attempt alone does not cancel the order.
+- Reservations remain active while payment is pending
+  or the invoice is partially paid.
+- Unresolved payment cases must be referred to
+  the branch manager.
+- Duplicate payment notifications must not cause
+  duplicate stock deductions.
+- Every stock movement must be recorded for auditing.
+- Inventory movements apply only to product lines.
+- Selling a membership alone does not change inventory.
+
+#### 5.6.6. Stock Movement Types
+
+| Movement Type | Description |
+|---|---|
+| Receipt | Records incoming inventory at a branch. |
+| Reservation | Reserves available inventory for an order. |
+| Release | Releases a previously reserved quantity. |
+| Sale | Deducts inventory after successful sale completion. |
+| Adjustment | Corrects inventory discrepancies with an authorized reason. |
+
+Each stock movement must record the product, branch,
+movement type, quantity changes, transaction time,
+responsible operator or system process and related
+business reference when applicable.
