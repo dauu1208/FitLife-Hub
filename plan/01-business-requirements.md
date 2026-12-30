@@ -169,9 +169,16 @@ and performance optimization.
 #### Human Resource Management
 
 - Employee information management
-- Employee transfer history
+- Employee assignment and transfer history
+- Employee position management
+- Work shift registration and scheduling
+- Shift change requests and approvals
+- Leave requests and approvals
 - Trainer performance tracking
-- Salary and commission calculations
+- Base salary history management
+- Trainer commission calculations
+- Monthly payroll calculations
+- Employee compensation history
 
 #### Dashboard and Reporting
 
@@ -259,6 +266,7 @@ permissions, and data access restrictions.
 - Confirm completed training sessions.
 - View personal salary and commissions.
 - View member feedback and ratings.
+- Submit personal leave requests.
 
 #### AC03 - Receptionist
 
@@ -271,6 +279,8 @@ permissions, and data access restrictions.
 - Process membership suspension requests.
 - View personal work schedules and salary.
 - Submit shift change requests.
+- Submit personal leave requests.
+- Submit shift registration requests.
 
 #### AC04 - Sales Staff
 
@@ -282,6 +292,8 @@ permissions, and data access restrictions.
 - Generate branch inventory reports.
 - View personal work schedules and salary.
 - Submit shift change requests.
+- Submit personal leave requests.
+- Submit shift registration requests.
 
 #### AC05 - Branch Manager
 
@@ -412,6 +424,13 @@ responsibilities of each user role.
 | View current loyalty tier | O | - | B | - | B | G | - |
 | View own loyalty transaction history | O | - | - | - | - | - | - |
 | View tier distribution | - | - | - | - | - | G | - |
+| Manage employee profiles | - | - | - | - | B | G | - |
+| Submit shift registration | - | O | O | O | - | - | - |
+| Decide shift registration requests | - | - | - | - | B | - | - |
+| Request leave | - | O | O | O | - | - | - |
+| Approve or reject leave | - | - | - | - | B | - | - |
+| View branch assignment history | - | - | - | - | B | G | - |
+| View trainer performance reports | - | - | - | - | B | G | - |
 
 #### Access Control Rules
 
@@ -692,7 +711,7 @@ The points balance and membership tier are tracked separately.
 - Points are awarded only when the invoice becomes fully paid.
 - Failed and pending payment attempts do not generate points.
 - Partially paid invoices do not generate points.
-- Each eligible invoice can generate only one reward award.
+- Award points at most once per eligible invoice.
 - Duplicate payment notifications must not generate
   duplicate loyalty points.
 - All loyalty transactions must be traceable to their
@@ -807,3 +826,215 @@ on December 31, 2026.
 
 The membership tier changes from Gold to Silver,
 while the accumulated reward points remain unchanged.
+### 5.8. M08 – Human Resource Management
+
+The Human Resource Management module manages employee
+information, work schedules, leave requests, branch assignments,
+salary history, trainer commissions and employee performance
+across all 12 branches.
+
+Historical reports use the employee assignment and compensation
+policies that were effective when the work occurred.
+
+#### 5.8.1. Employee Profiles, Work Shifts and Leave Management
+
+| ID | Actor | Required behavior | Acceptance example |
+|---|---|---|---|
+| FR-M08-01 | AC05, AC06 | Maintain employee codes, names, phone numbers, positions and employment status within the authorized scope. Derive the current branch from assignment history. | A CN01 manager can edit a CN01 employee's phone number but cannot transfer the employee or edit a CN02 profile. |
+| FR-M08-02 | AC02, AC03, AC04 | View personal shifts, register for a shift, request a change or request leave. Staff can edit their own pending requests only. | PT01 requests a change to an approved shift. The original shift stays in effect while the request is pending. |
+| FR-M08-03 | AC05 | Approve or reject requests for the assigned branch. Check assignments, overlapping shifts, approved leave and existing bookings. Record who decided and when. | A manager cannot approve leave that conflicts with a confirmed PT booking until the conflict is resolved. Rejecting the request preserves the original shift. |
+
+#### 5.8.2. Employee Transfers, Salaries and Commissions
+
+| ID | Actor | Required behavior | Acceptance example |
+|---|---|---|---|
+| FR-M08-04 | AC06 | Transfer an employee by ending the old assignment and starting the new one at the same effective time. Save both changes together and reject overlapping assignments. | PT01 moves from CN01 to CN02 at 00:00 on 16 January. At that instant only CN02 is valid. A failed transfer leaves the original assignment unchanged. |
+| FR-M08-05 | AC06, System | Record approved base salary changes with effective dates. Calculate monthly earnings using the applicable salary and eligible commissions. Preserve finalized payroll periods. | A raise effective on 1 February leaves the January salary unchanged. A January transfer does not create a second monthly base salary. |
+| FR-M08-06 | System via M04 | Use the completed session's start time to identify the trainer's assignment and applicable commission rate. Record the booking, trainer, assignment, branch, rate and commission amount once. | A session taught on 15 January at CN01 still belongs to CN01 if confirmed on 17 January. Repeating the confirmation creates no second commission. |
+| FR-M08-07 | AC02, AC03, AC04, AC05, AC06 | Let staff view their own salary and trainers view their own commissions. Restrict managers to authorized branch records. Company management can review all branches. | A CN01 manager sees only the CN01 portion of PT01's commissions. PT01 sees their own earnings across both branches. AC07 cannot view payroll. |
+
+#### 5.8.3. Trainer Performance Management
+
+| ID | Actor | Required behavior | Acceptance example |
+|---|---|---|---|
+| FR-M08-08 | AC05, AC06 | Report completed sessions, submitted ratings and average rating by trainer, branch and period. Exclude cancelled sessions and ignore missing ratings in the average. | Three completed sessions with ratings of 5, 3 and one missing rating produce a count of 3 sessions, 2 ratings and an average of 4.0. |
+
+#### 5.8.4. Employee Assignment Rules
+
+- Each employee must have a unique employee code.
+- Each employee can have multiple historical branch assignments.
+- An employee can have at most one active branch assignment
+  at any given time in the first release.
+- Employee assignment periods must not overlap.
+- Each assignment must reference an existing employee
+  and an existing branch.
+- Assignment start times are inclusive.
+- Assignment end times are exclusive.
+- A missing assignment end time represents an ongoing assignment.
+- Employee transfers must preserve previous assignment records.
+- Only authorized company management can approve transfers.
+- Conflicting future shifts and bookings must be resolved
+  before completing a transfer.
+- All business dates and times use Vietnam local time.
+
+The assignment validity condition is defined as follows.
+
+`ValidFrom <= SessionStartTime`
+
+AND
+
+`ValidTo > SessionStartTime OR ValidTo IS NULL`
+
+Historical branch assignments must be determined using
+the effective time of the training session.
+
+#### 5.8.5. Work Shift and Leave Rules
+
+- Employees can submit their own shift registration requests.
+- Employees can submit their own shift change requests.
+- Employees can submit their own leave requests.
+- Employees can directly modify pending requests only.
+- Approved shifts require a new change request for modification.
+- Branch managers can approve or reject requests
+  within their authorized branch.
+- Employees cannot have overlapping approved work shifts.
+- Approved leave periods must not conflict with active work shifts.
+- A manager must resolve affected appointments before
+  approving a conflicting leave or shift change request.
+- Only approved trainer shifts can provide available
+  booking slots in M04.
+- Rejected requests must preserve the existing approved schedule.
+- Approval decisions must record the responsible manager,
+  decision time and optional reason.
+
+The following request statuses are supported.
+
+| Status | Description |
+|---|---|
+| Pending | Waiting for management approval. |
+| Approved | The request has been accepted. |
+| Rejected | The request has been rejected. |
+| Cancelled | The request has been withdrawn or cancelled. |
+
+#### 5.8.6. Salary and Commission Rules
+
+- Each employee must have an applicable base salary.
+- Salary adjustments must be approved by company management.
+- Salary changes must preserve historical salary records.
+- Base salary changes take effect on the first day
+  of a month in the first release.
+- Employee transfers must not duplicate monthly base salaries.
+- Only completed personal training sessions generate commissions.
+- Cancelled bookings do not generate commissions.
+- Each completed booking can generate at most one commission.
+- Commission calculations must use the branch assignment
+  and commission policy effective at the session start time.
+- The training branch must match the applicable assignment.
+- Missing, overlapping or inconsistent assignments must be
+  flagged for investigation.
+- Duplicate completion requests must not generate
+  duplicate commissions.
+- Finalized payroll records must preserve the salary
+  and commission amounts used during calculation.
+- Employees can access only their own authorized earnings.
+- System administrators cannot access payroll information.
+
+The simplified monthly earnings calculation is defined as follows.
+
+`MonthlyEarnings = BaseSalary + TotalEligibleCommission`
+
+Tax calculations, insurance deductions, overtime calculations
+and detailed leave deductions are outside the scope
+of the first release.
+
+#### 5.8.7. Trainer Performance Rules
+
+Trainer performance is evaluated using the following metrics.
+
+| Metric | Description |
+|---|---|
+| CompletedSessions | Number of successfully completed training sessions. |
+| CancelledBookings | Number of cancelled training appointments. |
+| TotalReviews | Number of submitted member reviews. |
+| AverageRating | Average rating from submitted member reviews. |
+| TotalCommission | Total eligible trainer commission. |
+
+- Only completed training sessions contribute to the completed session count.
+- Cancelled bookings are reported separately.
+- Missing ratings are excluded from average rating calculations.
+- Trainers without submitted reviews have no average rating.
+- Performance reports must support filtering by trainer,
+  branch and reporting period.
+- Branch managers can access authorized reports for their branch.
+- Company management can access system-wide performance reports.
+
+#### 5.8.8. Performance Considerations
+
+The employee assignment and commission management process
+must support efficient historical data retrieval.
+
+The proposed optimization approach includes:
+
+- Maintaining historical employee assignments.
+- Maintaining effective salary and commission policies.
+- Indexing employee identifiers and assignment periods.
+- Recording the applicable assignment for each commission.
+- Preserving historical commission calculation results.
+- Preventing duplicate commission records.
+- Aggregating monthly commission amounts for payroll reporting.
+- Comparing optimized historical assignment queries
+  with reference calculations.
+
+The implementation must evaluate both historical accuracy
+and query performance through reproducible benchmark tests.
+
+#### 5.8.9. Acceptance Scenario
+
+Assume that employee PT01 works at CN01 from January 1, 2027
+and transfers to CN02 at 00:00 on January 16, 2027.
+
+The employee has the following assignment history.
+
+| Assignment ID | Employee ID | Branch ID | Valid From | Valid To |
+|---|---|---|---|---|
+| AS01 | PT01 | CN01 | 2027-01-01 00:00 | 2027-01-16 00:00 |
+| AS02 | PT01 | CN02 | 2027-01-16 00:00 | NULL |
+
+The following commission rates are used for demonstration.
+
+| Branch ID | Commission per Completed Session (VND) |
+|---|---:|
+| CN01 | 100,000 |
+| CN02 | 150,000 |
+
+The employee completes the following training activities.
+
+| Booking ID | Session Start | Branch | Status | Commission (VND) |
+|---|---|---|---|---:|
+| BK01 | 2027-01-10 08:00 | CN01 | Completed | 100,000 |
+| BK02 | 2027-01-15 18:00 | CN01 | Completed | 100,000 |
+| BK03 | 2027-01-16 08:00 | CN02 | Completed | 150,000 |
+| BK04 | 2027-01-20 09:00 | CN02 | Cancelled | 0 |
+
+The expected commission calculation is shown below.
+
+| Branch ID | Completed Sessions | Total Commission (VND) |
+|---|---:|---:|
+| CN01 | 2 | 200,000 |
+| CN02 | 1 | 150,000 |
+| Total | 3 | 350,000 |
+
+Assuming a monthly base salary of 8,000,000 VND,
+the expected monthly earnings are as follows.
+
+| Component | Amount (VND) |
+|---|---:|
+| Base Salary | 8,000,000 |
+| Total Commission | 350,000 |
+| Monthly Earnings | 8,350,000 |
+
+Confirming BK02 after the employee transfer must preserve
+its original branch attribution to CN01.
+
+Reprocessing BK02 must leave both branch commission totals
+and monthly earnings unchanged.
