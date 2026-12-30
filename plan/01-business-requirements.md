@@ -1781,3 +1781,738 @@ recorded experimental evidence.
 
 The optimized implementation must preserve
 the required business behavior and data accuracy.
+
+#### 6.2.3. Proposed Peak-hour Request Distribution
+
+| Request Type | Request Count | Expected Outcome |
+|---|---:|---|
+| Eligible members without an open visit | 10,200 | Successful check-in |
+| Expired or suspended memberships without another eligible package | 400 | Access denied |
+| Duplicate scans during an existing open visit | 200 | No additional visit |
+| Total | 10,800 | 10,200 successful visits |
+
+The proposed workload is distributed across 12 branches
+between 17:00 and 20:00.
+
+The test must distinguish total requests, successful visits,
+expected business rejections and unexpected system failures.
+
+Additional burst tests must be executed separately
+to evaluate simultaneous request handling.
+
+## 7. Operational Problem Analysis
+
+FitLife Hub addresses five major operational problems
+related to database performance, concurrent transactions,
+historical data management and business data accuracy.
+
+Each problem is analyzed according to its potential root
+causes, business impact, proposed technical solutions,
+implementation trade-offs and validation strategy.
+
+The proposed solutions will guide conceptual,
+logical and physical database design.
+
+Their effectiveness must be evaluated through
+reproducible experiments during implementation.
+
+### Operational Problem Overview
+
+| ID | Operational Problem | Primary Modules | Main Technical Focus |
+|---|---|---|---|
+| OP-01 | Peak-hour check-in congestion | M02, M03, M04 | Indexing and query optimization |
+| OP-02 | Concurrent trainer booking conflicts | M03, M04, M08 | Transaction management and concurrency control |
+| OP-03 | Large historical datasets and slow reporting | M04, M05, Reporting | Partitioning and data aggregation |
+| OP-04 | Expensive loyalty calculations | M05, M07 | Incremental updates and summary data |
+| OP-05 | Inaccurate employee history and commission calculations | M04, M08 | Historical assignments and effective dates |
+
+All proposed database structures, indexes and optimization
+techniques are subject to validation during the physical
+database design phase.
+
+Performance improvements will be reported using
+measured results.
+
+### 7.1. OP-01 – Peak-hour Check-in Congestion
+
+#### 7.1.1. Problem Description
+
+FitLife Hub receives more than 10,000 check-in requests
+across 12 branches during the peak period between
+17:00 and 20:00.
+
+Each request requires member identification,
+membership eligibility verification and attendance recording.
+
+Slow eligibility queries may cause entrance congestion
+and increase customer waiting time.
+
+The membership access verification operation must
+complete in less than 50 milliseconds.
+
+#### 7.1.2. Potential Root Causes
+
+- Large membership and attendance tables.
+- Missing or inefficient indexes.
+- Queries that scan unnecessary historical records.
+- Repeated joins across large business tables.
+- Insufficient separation between eligibility verification
+  and historical reporting workloads.
+- Long-running transactions and lock contention.
+- Duplicate check-in requests.
+
+#### 7.1.3. Business Impact
+
+- Increased customer waiting time.
+- Congestion at branch entrances.
+- Reduced operational efficiency.
+- Increased receptionist workload.
+- Potential duplicate attendance records.
+- Lower customer satisfaction.
+
+#### 7.1.4. Proposed Solutions
+
+The following optimization techniques will be evaluated:
+
+- Index member identifiers used during check-in.
+- Create suitable composite indexes for membership
+  eligibility queries.
+- Index package and branch eligibility relationships.
+- Evaluate filtered indexes for open attendance records.
+- Evaluate covering indexes for frequently executed
+  eligibility queries.
+- Use a stored procedure to centralize check-in validation.
+- Keep check-in transactions short.
+- Avoid scanning historical attendance records
+  during normal eligibility verification.
+- Enforce one open visit per member across all branches.
+- Evaluate monthly partitioning for historical
+  attendance records separately from eligibility lookup.
+
+Membership verification must consider:
+
+- Payment completion.
+- Membership validity periods.
+- Approved suspension periods.
+- Eligible branches.
+- Supported services.
+
+#### 7.1.5. Implementation Trade-offs
+
+| Technique | Expected Benefit | Potential Cost |
+|---|---|---|
+| Composite Index | Faster eligibility lookup | Additional storage and write overhead |
+| Filtered Index | Smaller index for open visits | Additional index maintenance |
+| Covering Index | Fewer additional data lookups | Increased index size |
+| Stored Procedure | Centralized validation logic | Database-side maintenance |
+| Partitioning | Easier historical data management | Additional design and maintenance complexity |
+
+#### 7.1.6. Validation Strategy
+
+- Generate the dataset defined in section 6.2.
+- Execute the same eligibility query before and after
+  applying candidate indexes.
+- Simulate the proposed 10,800 peak-hour requests.
+- Execute separate concurrent burst tests.
+- Measure verification latency, API latency,
+  throughput, CPU time and logical reads.
+- Compare actual query execution plans.
+- Measure the additional storage and insertion overhead.
+- Verify eligible, expired, suspended and duplicate scans.
+
+Acceptance criteria:
+
+- Every measured eligibility verification completes
+  in less than 50 milliseconds.
+- Check-in API P95 response time is at most 500 milliseconds.
+- The proposed peak-hour workload produces exactly
+  10,200 successful visits.
+- Duplicate scans create zero additional open visits.
+- Eligibility decisions match the reference business rules.
+
+#### 7.1.7. Related Requirements
+
+- FR-M04-01
+- FR-M04-02
+- NFR-PERF-01
+- NFR-PERF-02
+- NFR-SCAL-02
+- NFR-CON-02
+
+### 7.2. OP-02 – Concurrent Trainer Booking Conflicts
+
+#### 7.2.1. Problem Description
+
+Multiple members may attempt to book the same personal
+trainer and time slot simultaneously.
+
+If competing transactions independently observe an
+available slot, multiple bookings may be confirmed
+for the same trainer.
+
+The first release uses fixed 60-minute training sessions
+starting on the hour.
+
+#### 7.2.2. Potential Root Causes
+
+- Race conditions between concurrent requests.
+- Separate availability checks and booking operations.
+- Missing database-level uniqueness enforcement.
+- Insufficient transaction protection.
+- Concurrent requests consuming the same remaining
+  training session.
+- Duplicate booking submissions.
+- Outdated availability information displayed
+  by the web application.
+
+#### 7.2.3. Business Impact
+
+- Trainer overbooking.
+- Conflicting member appointments.
+- Incorrect remaining PT session balances.
+- Customer complaints.
+- Manual scheduling corrections.
+- Reduced trust in the booking system.
+
+#### 7.2.4. Proposed Solutions
+
+- Use database transactions for booking confirmation.
+- Revalidate trainer and member availability
+  during confirmation.
+- Enforce uniqueness for confirmed trainer bookings
+  using TrainerID and SessionStartTime.
+- Enforce uniqueness for confirmed member bookings
+  using MemberID and SessionStartTime.
+- Evaluate unique filtered indexes for confirmed bookings.
+- Verify approved work shifts and branch assignments.
+- Reject new bookings for past or completed sessions.
+- Protect remaining PT session balances with
+  concurrency-safe updates.
+- Create the booking and reserve the PT session
+  within the same transaction.
+- Preserve cancelled bookings for historical analysis.
+- Release cancelled reservations exactly once.
+- Return a clear conflict response to unsuccessful requests.
+
+The booking system must allow only one successful
+confirmation for competing requests targeting
+the same available trainer slot.
+
+Strict request arrival ordering is outside the scope
+of the initial release.
+
+#### 7.2.5. Implementation Trade-offs
+
+| Technique | Expected Benefit | Potential Cost |
+|---|---|---|
+| Unique Filtered Index | Prevent duplicate confirmed bookings | Additional index maintenance |
+| Database Transaction | Atomic booking and session reservation | Longer lock duration |
+| Pessimistic Locking | Protect competing resource updates | Increased waiting time and deadlock risk |
+| Request Idempotency | Prevent duplicate effects from retries | Additional request tracking |
+
+#### 7.2.6. Validation Strategy
+
+The following concurrent booking scenario will be tested.
+
+| Attribute | Request A | Request B |
+|---|---|---|
+| Member | HV001 | HV002 |
+| Trainer | PT01 | PT01 |
+| Branch | CN01 | CN01 |
+| Date | 2027-01-10 | 2027-01-10 |
+| Start Time | 18:00 | 18:00 |
+| Available PT Sessions Before Booking | 5 | 5 |
+
+Both members are eligible for the selected session.
+
+Expected results:
+
+- Exactly one booking is confirmed.
+- Exactly one competing request receives a conflict.
+- The successful member has four available sessions.
+- The unsuccessful member retains five available sessions.
+- The trainer has exactly one confirmed booking
+  for the selected time slot.
+
+Additional tests must cover:
+
+- One member booking two trainers simultaneously.
+- Concurrent bookings from different branches.
+- Multiple bookings competing for the final PT session.
+- Cancellation followed by a new booking.
+- Repeated submission of the same booking request.
+- A controlled failure during session reservation.
+
+Tests must be repeated using independent database
+sessions and concurrent API clients.
+
+#### 7.2.7. Related Requirements
+
+- FR-M04-04
+- FR-M04-05
+- FR-M04-06
+- NFR-CON-01
+- NFR-REL-01
+
+### 7.3. OP-03 – Large Historical Datasets and Slow Reporting
+
+#### 7.3.1. Problem Description
+
+FitLife Hub generates more than 300,000 monthly check-in
+records in addition to invoices, payments, training
+bookings and inventory transactions.
+
+As historical data increases, frequently executed
+management reports may require expensive joins,
+filtering and aggregation operations.
+
+The original business scenario describes reporting
+queries taking more than one minute.
+
+#### 7.3.2. Potential Root Causes
+
+- Large historical transaction tables.
+- Repeated aggregation of original business records.
+- Missing indexes on frequently filtered attributes.
+- Inefficient joins between invoices, invoice details
+  and payment transactions.
+- Queries that read unnecessary historical periods.
+- Reporting workloads competing with operational workloads.
+- Missing pre-aggregated reporting data.
+
+#### 7.3.3. Business Impact
+
+- Slow management dashboards.
+- Delayed business decisions.
+- Increased database resource consumption.
+- Reduced responsiveness of operational functions.
+- Potential inconsistencies between reporting metrics.
+
+#### 7.3.4. Proposed Solutions
+
+The following techniques will be evaluated:
+
+- Monthly partitioning of historical check-in records.
+- Composite indexes for branch and date range queries.
+- Composite indexes for member attendance history.
+- Daily sales summary tables.
+- Hourly attendance summary tables.
+- Incremental reporting updates.
+- Stored procedures for frequently executed reports.
+- Views for reusable reporting logic.
+- Independent aggregation of invoice details
+  and payment transactions before combining results.
+- Periodic reconciliation against original business data.
+
+The proposed summary tables are listed below.
+
+| Table | Aggregation Level | Purpose |
+|---|---|---|
+| BRANCH_DAILY_SALES | Branch and date | Collections and net sales |
+| BRANCH_HOURLY_ATTENDANCE | Branch, date and hour | Entries, exits and occupancy |
+| PRODUCT_DAILY_SALES | Product, branch and date | Product sales analysis |
+| PACKAGE_DAILY_SALES | Package, branch and date | Package revenue and quantity analysis |
+
+Historical occupancy calculations must include visits
+that started before the selected reporting period
+and remain active at the reporting time.
+
+Historical occupancy must also use the branch capacity
+effective at the selected reporting time.
+
+#### 7.3.5. Implementation Trade-offs
+
+| Technique | Expected Benefit | Potential Cost |
+|---|---|---|
+| Partitioning | Reduced access to unrelated historical periods | Partition maintenance and query complexity |
+| Composite Index | Faster filtering and joining | Additional storage and write overhead |
+| Summary Table | Reduced repeated aggregation | Additional storage and synchronization requirements |
+| Incremental Update | Reduced recalculation cost | More complex update logic |
+| View | Reusable reporting definitions | Underlying query costs may remain |
+
+#### 7.3.6. Validation Strategy
+
+Reporting performance will be evaluated using
+the benchmarks defined in section 5.9.11.
+
+The proposed dataset growth scenarios include:
+
+| Scenario | Historical Period | Check-in Records |
+|---|---|---:|
+| Small | 1 month | 350,000 |
+| Medium | 3 months | 1,050,000 |
+| Large | 6 months | 2,100,000 |
+| Extended | 12 months | 4,200,000 |
+
+The following implementations will be compared
+where applicable:
+
+1. Baseline queries using original transaction data.
+2. Queries with candidate secondary indexes.
+3. Indexed queries using partitioned tables.
+4. Queries using verified summary tables.
+
+Each experiment must evaluate:
+
+- Query execution time.
+- CPU time.
+- Logical reads.
+- Actual execution plans.
+- Partition elimination where applicable.
+- Additional storage requirements.
+- Transaction insertion and update overhead.
+- Reporting accuracy.
+
+Acceptance criteria:
+
+- Each defined reporting benchmark should achieve
+  a P95 execution time of 2 seconds or less.
+- Optimized reports must match reference calculations.
+- Payment collections and net sales must remain distinct.
+- No payment or invoice amount may be counted twice.
+- Historical attendance and occupancy results must
+  remain accurate.
+
+#### 7.3.7. Related Requirements
+
+- FR-RPT-01
+- FR-RPT-02
+- FR-RPT-03
+- FR-RPT-04
+- NFR-PERF-04
+- NFR-SCAL-03
+- NFR-DATA-02
+
+### 7.4. OP-04 – Expensive Loyalty and Membership Tier Calculations
+
+#### 7.4.1. Problem Description
+
+Membership tiers are determined by eligible spending
+during a rolling 12-month period.
+
+Reward points are awarded when an eligible invoice
+first becomes fully paid.
+
+Repeatedly aggregating historical invoices during
+every payment may increase transaction processing time
+as customer purchase history grows.
+
+#### 7.4.2. Potential Root Causes
+
+- Repeated aggregation of historical invoices.
+- Recalculation of unchanged purchase information.
+- Missing daily spending summaries.
+- Missing stored loyalty balances.
+- Duplicate payment confirmation processing.
+- Membership tier calculations performed only
+  when a new purchase occurs.
+
+#### 7.4.3. Business Impact
+
+- Increased payment processing time.
+- Higher database CPU and read costs.
+- Longer transaction durations.
+- Incorrect loyalty balances.
+- Incorrect membership classifications.
+- Potential duplicate reward points.
+
+#### 7.4.4. Proposed Solutions
+
+- Maintain one loyalty account per member.
+- Store the current reward point balance.
+- Store the current eligible rolling spending amount.
+- Store the current membership tier.
+- Maintain an auditable loyalty transaction history.
+- Aggregate eligible spending by member and business date.
+- Incrementally add newly eligible spending.
+- Remove spending that leaves the rolling 12-month window.
+- Recalculate affected membership tiers after payment
+  and during scheduled daily processing.
+- Record the date through which each rolling balance
+  has been calculated.
+- Make daily processing safe to repeat after interruption.
+- Prevent duplicate loyalty awards for the same invoice.
+- Record every membership tier change.
+- Periodically reconcile stored balances against
+  original invoice records.
+
+The proposed supporting tables are listed below.
+
+| Table | Purpose |
+|---|---|
+| LOYALTY_ACCOUNT | Current point balance, eligible spending and tier |
+| LOYALTY_TRANSACTION | Historical reward point transactions |
+| MEMBER_DAILY_SPENDING | Daily eligible spending by member |
+| TIER_RULE | Configurable membership tier thresholds |
+| TIER_HISTORY | Historical membership tier changes |
+
+The original invoice records remain the reference
+for validating eligible spending.
+
+#### 7.4.5. Implementation Trade-offs
+
+| Technique | Expected Benefit | Potential Cost |
+|---|---|---|
+| Stored Loyalty Balance | Fast balance retrieval | Additional consistency requirements |
+| Incremental Update | Reduced repeated aggregation | More complex transaction handling |
+| Daily Spending Summary | Efficient rolling-window maintenance | Additional storage |
+| Scheduled Processing | Tier updates without new purchases | Job monitoring and recovery requirements |
+| Transaction History | Auditing and reconciliation | Historical data growth |
+
+#### 7.4.6. Validation Strategy
+
+Compare the following implementations:
+
+1. Full aggregation of eligible invoice history.
+2. Incremental loyalty updates using stored balances
+   and daily spending summaries.
+
+Test scenarios must include:
+
+- First eligible purchase.
+- Multiple fully paid invoices on the same day.
+- Partial invoice payments.
+- Duplicate payment confirmations.
+- Concurrent payments for the same member.
+- Membership tier upgrades.
+- Membership tier downgrades without new purchases.
+- Spending leaving the rolling 12-month window.
+- Repeated execution of daily maintenance.
+- Recovery after interrupted daily maintenance.
+
+The evaluation must measure:
+
+- Payment settlement execution time.
+- Loyalty calculation execution time.
+- CPU time.
+- Logical reads.
+- Additional storage.
+- Point balance accuracy.
+- Eligible spending accuracy.
+- Membership tier accuracy.
+
+Acceptance criteria:
+
+- Each eligible invoice produces exactly one reward award.
+- Stored balances match reference calculations.
+- Expired spending is removed from rolling spending.
+- Tier downgrades preserve accumulated reward points.
+- Repeated maintenance runs produce no duplicate changes.
+- Performance improvements are supported by
+  comparative benchmark results.
+
+#### 7.4.7. Related Requirements
+
+- FR-M05-06
+- FR-M07-01
+- FR-M07-03
+- FR-M07-04
+- NFR-CON-04
+- NFR-DATA-03
+- NFR-REL-02
+
+### 7.5. OP-05 – Inaccurate Employee Assignment History and Commission Calculations
+
+#### 7.5.1. Problem Description
+
+Employees may transfer between FitLife Hub branches
+during a payroll period.
+
+When historical assignment information is overwritten,
+the system may incorrectly attribute completed training
+sessions and commissions to the employee's current branch.
+
+Salary and commission policy changes may also cause
+historical payroll calculations to become inaccurate.
+
+#### 7.5.2. Potential Root Causes
+
+- Storing only the employee's current branch.
+- Overwriting historical branch assignments.
+- Missing assignment effective dates.
+- Overlapping assignment periods.
+- Using session confirmation time instead of
+  session start time.
+- Applying current commission rates to historical sessions.
+- Duplicate session completion events.
+- Recalculating finalized payroll using current policies.
+
+#### 7.5.3. Business Impact
+
+- Incorrect employee compensation.
+- Incorrect branch commission expenses.
+- Inaccurate trainer performance reports.
+- Payroll disputes.
+- Increased manual reconciliation effort.
+- Loss of historical business information.
+
+#### 7.5.4. Proposed Solutions
+
+- Maintain employee assignment history using
+  effective start and end times.
+- Preserve previous assignments during employee transfers.
+- Prevent overlapping assignment periods.
+- Perform employee transfers within a database transaction.
+- Maintain effective-dated base salary history.
+- Maintain effective-dated commission policies.
+- Identify the applicable assignment and commission rate
+  using the training session start time.
+- Generate commission records only for completed sessions.
+- Prevent duplicate commissions for the same booking.
+- Store the applied assignment, branch, commission rate
+  and calculated commission amount.
+- Preserve finalized payroll information.
+- Flag missing or inconsistent assignments for investigation.
+- Evaluate composite indexes on employee identifiers
+  and assignment effective dates.
+
+The assignment validity condition is defined as follows.
+
+`ValidFrom <= SessionStartTime AND (ValidTo IS NULL OR SessionStartTime < ValidTo)`
+
+The proposed supporting tables are listed below.
+
+| Table | Purpose |
+|---|---|
+| EMPLOYEE | Employee master information |
+| EMPLOYEE_ASSIGNMENT | Historical branch assignments |
+| SALARY_HISTORY | Historical base salary information |
+| COMMISSION_POLICY | Effective commission policies |
+| PT_BOOKING | Training sessions and completion status |
+| TRAINER_COMMISSION | Historical commission records |
+| PAYROLL | Monthly payroll results |
+
+#### 7.5.5. Implementation Trade-offs
+
+| Technique | Expected Benefit | Potential Cost |
+|---|---|---|
+| Assignment History | Accurate historical branch identification | Additional historical records |
+| Effective-dated Policies | Correct historical commission rates | More complex time-based queries |
+| Composite Index | Faster historical lookups | Additional storage and maintenance |
+| Stored Commission Records | Faster payroll reporting and auditing | Additional consistency requirements |
+| Transactional Transfers | Consistent assignment changes | Lock management requirements |
+
+#### 7.5.6. Validation Strategy
+
+Compare the following approaches:
+
+1. Commission calculation using only the current branch.
+2. Historical assignment lookup using effective dates.
+3. Historical assignment lookup with candidate indexes.
+4. Payroll reporting using verified commission records.
+
+The current-branch approach is included as a demonstration
+of the historical attribution problem.
+
+Test scenarios must include:
+
+- Employee transfer during a payroll period.
+- Sessions immediately before a transfer.
+- Sessions beginning exactly at the transfer time.
+- Sessions after a transfer.
+- Delayed session completion confirmation.
+- Cancelled sessions.
+- Duplicate completion requests.
+- Historical salary changes.
+- Historical commission policy changes.
+- Missing and overlapping assignment periods.
+- Failed employee transfer transactions.
+
+Use the acceptance scenario defined in section 5.8.9
+as a reference validation case.
+
+Expected results for the reference scenario:
+
+| Metric | Expected Value |
+|---|---:|
+| Completed Sessions at CN01 | 2 |
+| Completed Sessions at CN02 | 1 |
+| CN01 Commission | 200,000 VND |
+| CN02 Commission | 150,000 VND |
+| Total Commission | 350,000 VND |
+| Monthly Base Salary | 8,000,000 VND |
+| Monthly Earnings | 8,350,000 VND |
+
+Acceptance criteria:
+
+- Every eligible completed session is attributed
+  to exactly one valid historical assignment.
+- Cancelled sessions generate zero commission.
+- Repeated completion events generate no additional commission.
+- Employee transfers do not duplicate monthly base salaries.
+- Finalized payroll remains unchanged after subsequent
+  salary or commission policy changes.
+- Historical lookup performance is evaluated using
+  execution time, CPU time and logical reads.
+
+#### 7.5.7. Related Requirements
+
+- FR-M04-07
+- FR-M08-04
+- FR-M08-05
+- FR-M08-06
+- FR-M08-07
+- NFR-DATA-04
+- NFR-REL-01
+- NFR-REL-02
+
+### 7.6. Operational Problem and Validation Summary
+
+The following matrix summarizes the relationship between
+operational problems, proposed solutions and validation
+criteria.
+
+| Problem ID | Baseline Approach | Proposed Improvement | Main Validation Criteria |
+|---|---|---|---|
+| OP-01 | Eligibility queries without targeted optimization | Composite indexes, filtered indexes and optimized validation queries | Verification below 50 ms and correct access decisions |
+| OP-02 | Independent availability checks and booking operations | Transactions, uniqueness enforcement and concurrency-safe updates | Zero duplicate confirmed bookings |
+| OP-03 | Repeated aggregation of original transaction data | Indexing, partitioning and summary tables | Accurate reports and P95 query time within the proposed target |
+| OP-04 | Repeated aggregation of historical invoices | Incremental updates and daily spending summaries | Accurate balances, correct tiers and reduced calculation costs |
+| OP-05 | Current-branch commission calculation | Historical assignments and effective-dated policies | Correct historical attribution and commission amounts |
+
+#### 7.6.1. Common Evaluation Principles
+
+- Use reproducible synthetic datasets.
+- Validate primary keys and foreign keys before testing.
+- Use equivalent workloads and query parameters
+  when comparing performance.
+- Record database and application configurations.
+- Separate warm-up executions from measured executions.
+- Record successful operations, expected rejections
+  and unexpected failures separately.
+- Validate business correctness before reporting
+  performance improvements.
+- Measure additional storage and write overhead.
+- Document unsuccessful optimization attempts.
+- Preserve benchmark scripts and experimental evidence.
+
+#### 7.6.2. Expected Project Deliverables
+
+| Deliverable | Purpose |
+|---|---|
+| Conceptual ERD | Identify business entities and relationships |
+| Relational Schema | Define tables, keys and integrity constraints |
+| Data Dictionary | Document attributes and data definitions |
+| Transaction Frequency Analysis | Identify frequently executed operations |
+| Database Creation Scripts | Reproduce the database structure |
+| Synthetic Data Generator | Generate valid benchmark datasets |
+| Index and Partition Scripts | Implement physical optimization proposals |
+| Stored Procedures | Implement controlled business operations |
+| Concurrency Test Scripts | Validate competing transactions |
+| Benchmark Reports | Compare baseline and improved implementations |
+| REST API | Connect business operations to the web application |
+| Web Application | Demonstrate the business workflows |
+| Technical Documentation | Explain design decisions and experimental results |
+
+#### 7.6.3. Final Evaluation
+
+Each operational problem must be evaluated using
+documented business scenarios and measurable results.
+
+Correctness, performance, storage requirements
+and maintenance costs must be considered together
+when selecting the final implementation.
+
+Any target that is not achieved must be documented
+with observed results, limitations and recommended
+future improvements.
