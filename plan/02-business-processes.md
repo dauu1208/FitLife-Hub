@@ -950,7 +950,7 @@ Expected results:
 | Supporting Actor | AC03 Receptionist |
 | External Actor | AC08 VNPAY |
 | Supporting Components | Membership Management, Inventory Management, Loyalty Management |
-| Trigger | A customer requests payment for an existing invoice or a payment result is received |
+| Trigger | A customer requests payment, a payment result is received or scheduled loyalty maintenance becomes due |
 | Related Modules | M03, M05, M06, M07 |
 | Related Processes | BP-02, BP-06, BP-08 |
 
@@ -1747,6 +1747,31 @@ and 600,000 VND in February.
 The reporting results must follow the business
 definitions established in the Business Requirements.
 
+#### Scenario 9 – Membership Tier Downgrade Without Purchase
+
+Member HV002 has two fully paid invoices.
+
+| Invoice | Full Payment Date | Eligible Amount (VND) | Points |
+|---|---|---:|---:|
+| HD000 | 2025-12-31 | 3,000,000 | 30 |
+| HD001 | 2026-12-30 | 2,500,000 | 25 |
+
+No additional purchases are made.
+
+| Evaluation Date | Eligible Spending (VND) | Points | Tier |
+|---|---:|---:|---|
+| 2026-12-30 | 5,500,000 | 55 | Gold |
+| 2026-12-31 | 2,500,000 | 55 | Silver |
+
+Expected results:
+
+- HD000 leaves the rolling 12-month period.
+- Eligible spending decreases to 2,500,000 VND.
+- The membership tier changes from Gold to Silver.
+- The reward point balance remains 55.
+- Exactly one tier change is recorded.
+- Repeated maintenance produces no duplicate changes.
+
 ### 5.15. Related Requirements
 
 #### Functional Requirements
@@ -1778,3 +1803,733 @@ definitions established in the Business Requirements.
 - NFR-SEC-03
 - NFR-REL-01
 - NFR-REL-02
+
+#### 5.9.5. Scheduled Loyalty Tier Recalculation
+
+The system must perform scheduled daily maintenance
+to update membership tiers even when members do not
+make additional purchases.
+
+The scheduled process must:
+
+1. Determine the current business date.
+2. Identify members whose eligible spending has changed
+   due to the rolling 12-month window.
+3. Identify historical spending that is no longer eligible.
+4. Update the eligible rolling spending balance.
+5. Recalculate the applicable membership tier.
+6. Compare the previous tier with the newly calculated tier.
+7. Record a tier history entry when an actual change occurs.
+8. Preserve the accumulated reward point balance.
+9. Record the last successfully processed business date.
+
+The maintenance process must coordinate with concurrent
+payment settlement transactions.
+
+Each member's spending balance, tier and processing
+progress must be updated atomically.
+
+Repeated execution for the same business date must not
+remove the same spending amount multiple times.
+
+Interrupted processing must support safe recovery
+and continuation.
+
+Scheduled maintenance must not generate new reward
+points or modify original invoice records.
+
+## 6. BP-04 – Member Check-in and Check-out
+
+### 6.1. Process Information
+
+| Attribute | Description |
+|---|---|
+| Process ID | BP-04 |
+| Process Name | Member Check-in and Check-out |
+| Objective | Verify membership eligibility and maintain accurate attendance records across all branches |
+| Primary Actors | AC03 Receptionist, AC05 Branch Manager |
+| Supporting Actor | AC01 Member |
+| Supporting Components | Membership Management, Branch Management, Attendance Management |
+| Trigger | A member arrives at or leaves a branch |
+| Related Modules | M01, M02, M03, M04 |
+| Related Processes | BP-01, BP-02, BP-03, BP-05, BP-08 |
+| Related Operational Problems | OP-01, OP-03 |
+
+### 6.2. Preconditions
+
+- The service branch must exist.
+- The responsible employee must be authenticated.
+- The employee must have permission to perform attendance
+  operations at the selected branch.
+- The check-in device or simulated reception terminal
+  must be identifiable.
+- The member must provide sufficient identification
+  information.
+- The requested operation must be explicitly identified
+  as check-in or check-out.
+
+Member identification may use:
+
+- A member code.
+- A simulated QR code.
+- A registered phone number through authorized desk lookup.
+
+A member profile may exist without a linked online account.
+
+Membership eligibility must be evaluated during check-in.
+
+An existing open visit at the same branch is required
+for successful check-out.
+
+The initial release simulates attendance devices through
+the web application.
+
+### 6.3. Main Flow – Member Check-in
+
+| Step | Responsible Party | Activity |
+|---|---|---|
+| 1 | Member | Arrive at a branch and provide identification. |
+| 2 | Receptionist or Branch Manager | Select the check-in operation. |
+| 3 | System | Verify employee authorization and service branch. |
+| 4 | System | Identify the member using the submitted information. |
+| 5 | Receptionist or Branch Manager | Confirm the requested service. |
+| 6 | System | Verify that the branch provides the requested service. |
+| 7 | System | Begin a short check-in transaction and determine the entry time. |
+| 8 | System | Retrieve candidate memberships belonging to the member. |
+| 9 | System | Verify payment completion, membership validity, service coverage, branch eligibility and approved suspensions. |
+| 10 | System | Select a qualifying membership. |
+| 11 | System | Enforce the absence of another open visit across all branches. |
+| 12 | System | Generate a unique check-in identifier. |
+| 13 | System | Insert the attendance record with an empty check-out time. |
+| 14 | System | Commit the check-in transaction. |
+| 15 | System | Display the successful check-in confirmation. |
+
+The system must confirm successful entry only after
+the attendance transaction has been committed.
+
+Membership eligibility decisions must follow the rules
+defined in section 4.7.5.
+
+### 6.4. Main Flow – Member Check-out
+
+| Step | Responsible Party | Activity |
+|---|---|---|
+| 1 | Member | Request check-out at the current branch. |
+| 2 | Receptionist or Branch Manager | Select the check-out operation. |
+| 3 | System | Verify employee authorization and branch scope. |
+| 4 | System | Identify the member and retrieve the matching open visit. |
+| 5 | System | Begin the check-out transaction. |
+| 6 | System | Verify the visit identifier, member and branch. |
+| 7 | System | Confirm that the visit remains open. |
+| 8 | System | Determine the current check-out time. |
+| 9 | System | Verify that the check-out time is not earlier than the check-in time. |
+| 10 | System | Update the existing open visit and verify that exactly one row was updated. |
+| 11 | System | Commit the transaction. |
+| 12 | System | Display the successful check-out confirmation. |
+
+Check-out must preserve the original check-in identifier,
+membership, branch and entry time.
+
+Membership expiration or suspension after a successful
+entry must not prevent the member from checking out.
+
+### 6.5. Alternative Flows
+
+#### AF-04-01 – Cross-branch Check-in
+
+1. A member purchases a membership at CN01.
+2. The member requests check-in at CN03.
+3. The system verifies that CN03 provides the requested service.
+4. The system verifies that the membership covers CN03.
+5. The system validates all remaining eligibility conditions.
+6. The system records the successful visit at CN03.
+
+The original purchase branch remains unchanged.
+
+The receptionist must not receive unauthorized sales
+or attendance history from another branch.
+
+#### AF-04-02 – Multiple Eligible Memberships
+
+1. The system identifies multiple memberships belonging
+   to the same member.
+2. Each membership is evaluated independently.
+3. Ineligible memberships are excluded.
+4. The system selects one qualifying membership.
+5. The selected membership is associated with the visit.
+
+The proposed selection policy prioritizes the earliest
+expiry time, followed by MembershipID when expiry
+times are equal.
+
+Only one visit is created.
+
+#### AF-04-03 – Manual Member Identification
+
+1. The member cannot provide a QR code.
+2. An authorized employee searches by member code
+   or registered phone number.
+3. The employee confirms the member's identity.
+4. The system continues the standard eligibility process.
+
+Manual identification must follow the same access
+and authorization rules.
+
+#### AF-04-04 – Re-entry After Check-out
+
+1. The member completes a previous visit.
+2. The member returns to the branch.
+3. The system performs a new eligibility verification.
+4. A new check-in record is created when eligible.
+
+The previous attendance record remains unchanged.
+
+#### AF-04-05 – Repeated Request
+
+1. The system receives a previously submitted request.
+2. The system verifies the request identity and scope.
+3. The system retrieves the original committed outcome.
+4. The system returns the existing result.
+
+The repeated request must not create an additional
+visit or overwrite an existing check-out time.
+
+#### AF-04-06 – Forgotten Check-out
+
+A previous visit remains open because the member
+did not complete check-out.
+
+The proposed recovery process is:
+
+1. Detect the existing open visit.
+2. Prevent an additional check-in.
+3. Refer the case to the authorized manager
+   of the original service branch.
+4. Verify the actual departure time.
+5. Record the verified departure time and correction reason.
+6. Record the responsible employee and correction time.
+7. Recalculate affected attendance reports when necessary.
+8. Allow a new check-in after the original visit is closed.
+
+If the departure time cannot be verified, the case
+must remain pending for authorized review.
+
+The system must not automatically fabricate an exit time.
+
+Manual attendance correction requires an explicitly
+approved management permission.
+
+### 6.6. Exception Flows
+
+| Exception ID | Condition | System Response |
+|---|---|---|
+| EX-04-01 | Member does not exist. | Reject the request. |
+| EX-04-02 | Identification is invalid or ambiguous. | Request additional identification. |
+| EX-04-03 | No fully paid membership qualifies. | Deny entry. |
+| EX-04-04 | All applicable memberships have expired. | Deny entry and display the reason. |
+| EX-04-05 | Applicable memberships have not started. | Deny early access. |
+| EX-04-06 | All applicable memberships are suspended. | Deny entry during the approved suspension period. |
+| EX-04-07 | The branch does not provide the requested service. | Reject the incompatible request. |
+| EX-04-08 | The membership does not cover the branch. | Deny entry if no alternative membership qualifies. |
+| EX-04-09 | An open visit already exists. | Prevent duplicate check-in. |
+| EX-04-10 | Concurrent requests attempt to open multiple visits. | Allow only one successful visit. |
+| EX-04-11 | No matching open visit exists. | Reject check-out. |
+| EX-04-12 | Check-out is requested at another branch. | Reject the operation. |
+| EX-04-13 | Check-out time precedes check-in time. | Reject the invalid timestamp. |
+| EX-04-14 | The visit has already been closed. | Preserve the original check-out time. |
+| EX-04-15 | Employee authorization is insufficient. | Deny the operation. |
+| EX-04-16 | A database operation fails. | Roll back uncommitted changes. |
+| EX-04-17 | Eligibility verification cannot be completed. | Prevent unverified entry and report the technical error. |
+| EX-04-18 | A repeated request contains conflicting information. | Reject the conflicting request. |
+
+Rejected requests must not create successful attendance
+records or increase occupancy counts.
+
+### 6.7. Business Rules
+
+#### 6.7.1. Membership Eligibility Rules
+
+- BR-04-01: Every successful visit must reference an existing member.
+- BR-04-02: A membership must be fully paid before granting access.
+- BR-04-03: A membership must have reached its start time.
+- BR-04-04: An expired membership must not grant access.
+- BR-04-05: An approved suspension blocks the affected membership during its effective period.
+- BR-04-06: The requested service must be provided by the branch.
+- BR-04-07: The selected membership must cover the requested service and branch.
+- BR-04-08: All eligibility conditions must be satisfied by the same membership.
+- BR-04-09: An ineligible membership must not invalidate another independently eligible membership.
+
+The membership validity condition is:
+
+`StartTime <= CheckInTime AND CheckInTime < ExpiryTime`
+
+An approved suspension is effective when:
+
+`SuspensionStart <= CheckInTime AND CheckInTime < SuspensionEnd`
+
+#### 6.7.2. Attendance Rules
+
+- BR-04-10: Every successful visit must have a unique CheckInID.
+- BR-04-11: Every successful visit must reference one qualifying membership.
+- BR-04-12: Every visit must identify the actual service branch.
+- BR-04-13: Every visit must record the entry time and device.
+- BR-04-14: A newly created visit must have a NULL check-out time.
+- BR-04-15: A member may have at most one open visit across all branches.
+- BR-04-16: A member may complete multiple visits on the same day.
+- BR-04-17: A denied check-in must not create a successful visit.
+- BR-04-18: A repeated scan must not automatically perform check-out.
+- BR-04-19: A PT booking alone must not create a visit.
+- BR-04-20: Check-in must not consume PT sessions or generate trainer commissions.
+
+#### 6.7.3. Check-out Rules
+
+- BR-04-21: Check-out requires an existing open visit.
+- BR-04-22: Check-out must occur at the original service branch.
+- BR-04-23: Check-out time must be greater than or equal to check-in time.
+- BR-04-24: Check-out must update the corresponding attendance record.
+- BR-04-25: A closed visit must not be closed again.
+- BR-04-26: Re-entry requires a new check-in identifier.
+- BR-04-27: Ordinary check-out must preserve the original entry information.
+
+#### 6.7.4. Concurrency and Consistency Rules
+
+- BR-04-28: Concurrent check-in requests for the same member must produce at most one open visit.
+- BR-04-29: Concurrent check-out requests must close the same visit at most once.
+- BR-04-30: Repeated requests must preserve their original committed outcomes.
+- BR-04-31: Successful operations must be confirmed only after commit.
+- BR-04-32: Database failures must not leave partially completed attendance operations.
+- BR-04-33: Attendance corrections must preserve an audit history.
+- BR-04-34: Authorization and branch restrictions must be enforced by the backend.
+
+### 6.8. Transaction Management and Concurrency Control
+
+#### 6.8.1. Check-in Transaction
+
+The check-in transaction must:
+
+1. Identify the member and service branch.
+2. Validate membership eligibility at the entry time.
+3. Protect the open-visit condition against
+   competing requests.
+4. Ensure that no conflicting open visit exists.
+5. Insert exactly one attendance record.
+6. Preserve the request identity.
+7. Commit the transaction.
+
+The eligibility decision and visit creation must remain
+consistent under concurrent membership and attendance updates.
+
+If another transaction successfully creates an open visit
+for the same member, the competing request must not
+create an additional visit.
+
+#### 6.8.2. Check-out Transaction
+
+The check-out transaction must:
+
+1. Identify the intended visit using CheckInID.
+2. Verify the member and service branch.
+3. Verify that the visit remains open.
+4. Validate the check-out time.
+5. Update the visit only when its check-out time is NULL.
+6. Verify that exactly one record has been updated.
+7. Commit the transaction.
+
+A delayed request targeting a previous visit must not
+close a newer visit.
+
+#### 6.8.3. Proposed Concurrency Controls
+
+| Technique | Purpose |
+|---|---|
+| Unique Filtered Index | Enforce one open visit per member |
+| Transaction | Maintain atomic attendance operations |
+| Conditional Update | Prevent duplicate check-out |
+| Request Idempotency | Prevent repeated request effects |
+| Stored Procedure | Centralize eligibility and attendance validation |
+| Appropriate Locking | Coordinate competing updates |
+
+The final implementation will be evaluated during
+physical database design.
+
+Any partitioning strategy must preserve chain-wide
+open-visit uniqueness.
+
+Transactions should remain short to reduce contention
+during peak operating hours.
+
+### 6.9. Input and Output Data
+
+#### Input Data
+
+| Attribute | Description |
+|---|---|
+| RequestID | Unique request identity for retry handling |
+| OperationType | Check-in or check-out |
+| MemberCode | Member identification code |
+| PhoneNumber | Alternative member lookup information |
+| QRData | Simulated QR identification information |
+| ServiceID | Requested service |
+| BranchID | Authorized service branch |
+| DeviceID | Attendance device or reception terminal |
+| OperatorID | Authenticated employee |
+| CheckInID | Target visit identifier for check-out |
+
+The backend must determine trusted branch information,
+operator identity and business timestamps.
+
+#### Output Data
+
+| Attribute | Description |
+|---|---|
+| CheckInID | Unique visit identifier |
+| MemberID | Identified member |
+| MembershipID | Qualifying membership |
+| BranchID | Actual service branch |
+| CheckInTime | Recorded entry time |
+| CheckOutTime | Recorded departure time when available |
+| VisitStatus | Open or Closed |
+| VisitDuration | Calculated duration of a completed visit |
+| AccessDecision | Granted or Denied for check-in |
+| ReasonCode | Business or technical result code |
+| OperationResult | Successful, rejected or unresolved operation |
+
+Output data must respect employee permissions
+and branch-level access restrictions.
+
+### 6.10. Expected Data Operations
+
+| Proposed Entity | Operation | Purpose |
+|---|---|---|
+| MEMBER | SELECT | Identify the member |
+| EMPLOYEE | SELECT | Verify the responsible employee |
+| BRANCH | SELECT | Verify the service branch |
+| BRANCH_SERVICE | SELECT | Verify service availability |
+| PACKAGE | SELECT | Verify package service coverage |
+| PACKAGE_BRANCH | SELECT | Verify eligible branches |
+| MEMBERSHIP | SELECT | Retrieve membership validity and benefits |
+| MEMBERSHIP_SUSPENSION | SELECT | Check approved suspension periods |
+| INVOICE_DETAIL | SELECT | Resolve the original membership purchase when required |
+| INVOICE | SELECT | Verify payment completion when required |
+| CHECK_IN | SELECT | Identify open visits and retrieve attendance information |
+| CHECK_IN | INSERT | Create a successful visit |
+| CHECK_IN | UPDATE | Record check-out information |
+| ATTENDANCE_REQUEST | SELECT, INSERT | Preserve request identities and committed outcomes |
+| AUDIT_LOG | INSERT | Record relevant attendance operations and corrections |
+
+The listed entities represent proposed logical data
+requirements.
+
+The final physical implementation may optimize payment
+verification through trusted membership benefit information.
+
+Normal eligibility verification should avoid unnecessary
+scans of historical payment and attendance records.
+
+### 6.11. Postconditions
+
+#### Successful Check-in
+
+- Exactly one new visit exists.
+- The visit references a valid member and membership.
+- The actual service branch is recorded.
+- The check-out time is NULL.
+- No additional open visit exists for the same member.
+
+#### Successful Check-out
+
+- The original visit contains a valid check-out time.
+- The original check-in information is preserved.
+- The visit duration can be calculated.
+- The member may request a new eligible check-in.
+
+#### Rejected Operation
+
+- No unauthorized attendance record is created.
+- Existing valid attendance records remain unchanged.
+- Attendance and occupancy counts remain accurate.
+- An appropriate result is returned to the employee.
+
+### 6.12. Process Diagrams
+
+#### 6.12.1. Member Check-in Workflow
+
+```mermaid
+flowchart TD
+    A["Identify member at authorized desk"] --> B{"One membership qualifies?"}
+    B -->|No| X["Deny entry without a visit"]
+    B -->|Yes| C["Try to open one visit atomically"]
+    C -->|Already open| D["Keep the existing visit"]
+    C -->|Committed| E["Confirm entry"]
+    C -->|Write failed| F["Roll back changes"]
+```
+
+The eligibility verification includes payment completion,
+membership validity, approved suspensions, service coverage
+and branch eligibility.
+
+Concurrent requests must follow the transaction rules
+defined in section 6.8.
+
+#### 6.12.2. Member Check-out Workflow
+
+```mermaid
+flowchart TD
+    A["Select visit at authorized desk"] --> B{"Matching open visit here?"}
+    B -->|No| X["Reject without changes"]
+    B -->|Yes| C{"Exit at or after entry?"}
+    C -->|No| X
+    C -->|Yes| D["Close the visit only if still open"]
+    D -->|No row updated| X
+    D -->|Committed| E["Confirm exit"]
+    D -->|Write failed| F["Roll back changes"]
+```
+
+A repeated request with the same identity must return
+the original committed result without repeating
+the attendance operation.
+
+### 6.13. Acceptance Scenarios
+
+#### Scenario 1 – Successful Cross-branch Check-in
+
+Member HV002 purchases a fully paid Gym membership
+at CN01.
+
+The membership is valid from 2026-12-30 until
+2027-03-30 and covers CN03.
+
+The member visits CN03 on 2027-01-10.
+
+| Attribute | Expected Value |
+|---|---|
+| CheckInID | CI001 |
+| MemberID | HV002 |
+| MembershipID | MS001 |
+| BranchID | CN03 |
+| CheckInTime | 2027-01-10 17:00 |
+| CheckOutTime | NULL |
+| VisitStatus | Open |
+
+Expected results:
+
+- Access is granted.
+- Exactly one attendance record is created.
+- The purchase branch remains CN01.
+- Attendance is recorded at CN03.
+
+#### Scenario 2 – Membership Eligibility
+
+Assume each test starts without an existing open visit.
+
+| Membership Condition | Requested Service | Expected Result |
+|---|---|---|
+| Fully paid and active Gym | Gym | Granted |
+| Partially paid Gym | Gym | Denied |
+| Expired Gym | Gym | Denied |
+| Scheduled Gym | Gym | Denied |
+| Suspended Gym | Gym | Denied |
+| Active Yoga only | Gym | Denied |
+| Suspended Gym and active Yoga | Yoga | Granted |
+| Active Gym covering another branch only | Gym | Denied |
+| One expired Gym and one eligible Gym | Gym | Granted |
+
+#### Scenario 3 – Membership Time Boundaries
+
+Assume an otherwise eligible membership starts at
+2027-01-01 00:00 and expires at 2027-04-01 00:00.
+
+| Evaluation Time | Expected Result |
+|---|---|
+| 2026-12-31 23:59 | Denied |
+| 2027-01-01 00:00 | Granted |
+| 2027-03-31 23:59 | Granted |
+| 2027-04-01 00:00 | Denied |
+
+Each test is evaluated independently.
+
+#### Scenario 4 – Concurrent Check-in
+
+Two independent devices submit simultaneous eligible
+check-in requests for HV002 at CN01 and CN03.
+
+The member has no existing open visit.
+
+Expected results:
+
+- Exactly one request creates a new visit.
+- The competing request cannot create another visit.
+- Exactly one open visit exists across all branches.
+- Attendance increases by one.
+
+#### Scenario 5 – Successful Check-out
+
+| Attribute | Value |
+|---|---|
+| CheckInID | CI001 |
+| CheckInTime | 2027-01-10 17:00 |
+| CheckOutTime | 2027-01-10 18:15 |
+| Visit Duration | 75 minutes |
+| Visit Status | Closed |
+
+Expected results:
+
+- The original attendance record is updated.
+- No additional visit is created.
+- A second check-out cannot overwrite the recorded time.
+- A later eligible check-in creates a new visit.
+
+#### Scenario 6 – Membership Expiration During a Visit
+
+A member successfully checks in at 17:00.
+
+The membership expires at 18:00.
+
+The member requests check-out at 18:15.
+
+Expected results:
+
+- Check-out succeeds.
+- The completed visit lasts 75 minutes.
+- A new check-in using only the expired membership
+  is rejected.
+
+#### Scenario 7 – Database Failure
+
+A controlled database failure occurs after inserting
+a check-in record but before commit.
+
+Expected results:
+
+- The uncommitted attendance record is rolled back.
+- No additional open visit remains.
+- No successful entry confirmation is returned.
+- A subsequent valid retry can complete safely.
+
+#### Scenario 8 – Attendance and Occupancy
+
+A member enters CN03 at 17:00 and leaves at 18:15.
+
+| Reporting Time | Included in Active Visits |
+|---|---|
+| 16:59 | No |
+| 17:00 | Yes |
+| 18:00 | Yes |
+| 18:15 | No |
+| 19:00 | No |
+
+The active visit condition is:
+
+`CheckInTime <= ReportTime AND (CheckOutTime IS NULL OR CheckOutTime > ReportTime)`
+
+Hourly attendance counts must use successful entry times.
+
+Occupancy must include visitors who entered before
+the selected reporting period and remain inside.
+
+Denied scans must not increase attendance or occupancy.
+
+### 6.14. Performance and Scalability Considerations
+
+#### 6.14.1. Proposed Peak-hour Workload
+
+| Parameter | Target |
+|---|---:|
+| Operational branches | 12 |
+| Peak-hour period | 17:00 to 20:00 |
+| Total check-in requests | 10,800 |
+| Eligible requests without an open visit | 10,200 |
+| Expired or suspended memberships without alternatives | 400 |
+| Duplicate scans during open visits | 200 |
+| Expected successful visits | 10,200 |
+| Initial historical attendance records | 350,000 |
+| Membership verification time | Less than 50 ms |
+| Check-in API P95 response time | At most 500 ms |
+
+All benchmark data must be synthetic and satisfy
+referential integrity and applicable business rules.
+
+Additional concurrent burst tests must be executed
+separately from the standard peak-hour workload.
+
+#### 6.14.2. Proposed Optimization Techniques
+
+| Technique | Expected Benefit |
+|---|---|
+| Member identifier indexes | Faster member identification |
+| Composite membership indexes | Faster eligibility verification |
+| Filtered indexes | Efficient open-visit lookup |
+| Covering indexes | Reduced additional data access |
+| Stored procedures | Centralized attendance validation |
+| Short transactions | Reduced lock contention |
+| Monthly partitioning | Improved historical data management |
+| Hourly attendance summaries | Faster reporting |
+
+These techniques are candidates for evaluation
+during physical database design.
+
+#### 6.14.3. Performance Validation
+
+The implementation must be evaluated using:
+
+- Baseline and optimized query implementations.
+- Equivalent synthetic datasets.
+- Actual execution plans.
+- Logical reads and CPU time.
+- Average, P50, P95, P99 and maximum latency.
+- Concurrent transaction tests.
+- Throughput and timeout measurements.
+- Index storage and write overhead.
+- Attendance consistency checks.
+
+Membership verification time must be measured from
+the backend issuing the eligibility query until the
+eligibility decision is received.
+
+QR scanning, attendance insertion and browser rendering
+must be measured separately.
+
+Every measured membership eligibility verification
+must complete in less than 50 milliseconds.
+
+The benchmark must report threshold violations,
+timeouts and unexpected system errors separately
+from expected business rejections.
+
+Performance improvements must be supported by
+measured experimental results.
+
+### 6.15. Related Requirements
+
+#### Functional Requirements
+
+- FR-M01-02
+- FR-M02-02
+- FR-M02-04
+- FR-M03-03
+- FR-M03-05
+- FR-M03-06
+- FR-M04-01
+- FR-M04-02
+- FR-M04-03
+- FR-RPT-02
+
+#### Non-functional Requirements
+
+- NFR-PERF-01
+- NFR-PERF-02
+- NFR-SCAL-02
+- NFR-SCAL-03
+- NFR-SCAL-04
+- NFR-CON-02
+- NFR-DATA-01
+- NFR-SEC-01
+- NFR-SEC-02
+- NFR-REL-01
+- NFR-REL-02
+- NFR-USE-02
+
+#### Related Operational Problems
+
+- OP-01 – Peak-hour Check-in Congestion
+- OP-03 – Attendance Data Growth and Reporting Performance
