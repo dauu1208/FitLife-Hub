@@ -4742,11 +4742,11 @@ assignment history.
 | 5 | System | Create a Pending shift registration request. |
 | 6 | Branch Manager | Review the submitted shift request. |
 | 7 | System | Verify management authorization and branch scope. |
-| 8 | System | Begin the approval transaction. |
-| 9 | System | Revalidate assignment coverage and request status. |
+| 8 | Branch Manager | Submit the approval decision. |
+| 9 | System | Begin the approval transaction and revalidate assignment coverage and request status. |
 | 10 | System | Check overlapping approved shifts and approved leave. |
 | 11 | System | Check affected confirmed training appointments. |
-| 12 | Branch Manager | Confirm the approval decision. |
+| 12 | System | Confirm that all approval conditions remain satisfied. |
 | 13 | System | Create the approved work shift and update the request status. |
 | 14 | System | Record the responsible manager and decision time. |
 | 15 | System | Commit the approval transaction. |
@@ -5599,7 +5599,7 @@ Expected results:
 - The unsuccessful operation preserves previously
   committed valid data.
 
-  ### 9.19. Historical Accuracy and Performance Validation
+### 9.19. Historical Accuracy and Performance Validation
 
 The implementation must evaluate historical assignment
 accuracy, commission consistency and payroll performance.
@@ -5702,4 +5702,1255 @@ reproducible experimental measurements.
 #### Related Operational Problems
 
 - OP-02 – Concurrent Trainer Booking Conflicts
+- OP-05 – Inaccurate Employee Assignment History and Commission Calculations
+
+## 10. BP-08 – Dashboard and Business Reporting
+
+### 10.1. Process Information
+
+| Attribute | Description |
+|---|---|
+| Process ID | BP-08 |
+| Process Name | Dashboard and Business Reporting |
+| Objective | Provide accurate, authorized and responsive operational and management reports across all branches |
+| Primary Actors | AC05 Branch Manager, AC06 Company Management |
+| Supporting Components | Reporting Queries, Summary Tables, Dashboard APIs, Data Visualization |
+| Trigger | An authorized manager opens a dashboard, changes report filters or requests detailed information |
+| Related Modules | M01, M02, M03, M04, M05, M06, M07, M08 |
+| Related Processes | BP-01, BP-02, BP-03, BP-04, BP-05, BP-06, BP-07 |
+| Related Operational Problem | OP-03 – Large Historical Datasets and Slow Reporting |
+
+### 10.2. Preconditions
+
+- The requesting user must be authenticated.
+- The user must have permission to access the requested report.
+- The backend must determine the authorized branch scope.
+- Requested reporting periods must be valid.
+- Report parameters must satisfy the applicable business rules.
+- Source business transactions must be committed.
+- Summary data must be verified before being used.
+- Business dates and times must follow Vietnam local time.
+
+The system must display the selected reporting period,
+authorized branch scope and latest data refresh time.
+
+Reporting operations must not directly modify original
+business transactions.
+
+### 10.3. Dashboard Access and Reporting Scope
+
+| Actor | Dashboard Route | Authorized Scope |
+|---|---|---|
+| AC05 Branch Manager | /branch/dashboard | Assigned branch |
+| AC06 Company Management | /management/dashboard | All authorized branches and system-wide comparisons |
+
+Branch managers must not access another branch's
+restricted business reports.
+
+Company management may compare performance across
+all 12 branches.
+
+System administrators must not access business revenue
+or employee compensation reports.
+
+The backend must enforce authorization for dashboard
+summaries, chart data and detailed reports.
+
+Every dashboard metric must link to an authorized
+detailed report using consistent filters and data cutoffs.
+
+### 10.4. Dashboard Metric Definitions
+
+#### 10.4.1. Branch Dashboard Metrics
+
+| Metric | Definition | Visualization |
+|---|---|---|
+| DailyCollections | Successful payments collected during the current business day | KPI Card |
+| DailyNetSales | Net value of invoices first fully paid during the current business day | KPI Card |
+| DailyCheckIns | Successful visits recorded today | KPI Card |
+| ActiveVisits | Visits active at the selected reporting time | KPI Card |
+| OccupancyRate | Active visits divided by effective branch capacity | Progress Bar |
+| ExpiringMemberships | Qualifying memberships approaching expiration | KPI Card |
+| RevenueTrend | Net sales over the selected reporting period | Line Chart |
+| HourlyAttendance | Successful entries grouped by hour | Bar Chart |
+| TopProducts | Products ranked by sold quantity | Horizontal Bar Chart |
+| TopPackages | Service packages ranked by sold quantity | Horizontal Bar Chart |
+| TrainerPerformance | Completed sessions, reviews and eligible commissions | Data Table |
+| InventoryStatus | Physical, reserved and available inventory | Data Table |
+| InactiveMembers | Eligible members without recent attendance | Data Table |
+
+#### 10.4.2. Company Management Dashboard Metrics
+
+| Metric | Definition | Visualization |
+|---|---|---|
+| TotalCollections | Successful payments across the authorized branches | KPI Card |
+| TotalNetSales | Net sales across the authorized branches | KPI Card |
+| TotalBranches | Number of configured branches | KPI Card |
+| TotalMembers | Number of unique registered members | KPI Card |
+| TotalEmployees | Number of active employees | KPI Card |
+| BranchRevenueComparison | Net sales grouped by issuing branch | Bar Chart |
+| RevenueTrend | Net sales over the selected reporting period | Line Chart |
+| MembershipTierDistribution | Silver, Gold and Platinum member distribution | Donut Chart |
+| TopRevenuePackages | Service packages ranked by net sales | Bar Chart |
+| TrainerPerformance | Trainer performance across authorized branches | Data Table |
+| PayrollSummary | Authorized salary and commission information | Data Table |
+| InventorySummary | Inventory balances across branches | Data Table |
+
+#### 10.4.3. Reporting Period Definitions
+
+The reporting system must support:
+
+- Daily reports.
+- Monthly reports.
+- Quarterly reports.
+- Annual reports.
+- Custom date ranges.
+
+Reporting periods use inclusive start times
+and exclusive end times.
+
+`StartTime <= EventTime AND EventTime < EndTime`
+
+Period-based metrics must use the business event time
+defined for each metric.
+
+Point-in-time metrics must use the selected evaluation
+time or verified data cutoff.
+
+The dashboard must clearly distinguish current metrics
+from historical reporting metrics.
+
+### 10.5. Main Flow – Dashboard Loading
+
+| Step | Responsible Party | Activity |
+|---|---|---|
+| 1 | Authorized Manager | Open the assigned dashboard. |
+| 2 | Backend | Verify authentication and dashboard permissions. |
+| 3 | Backend | Determine the authorized branch scope. |
+| 4 | System | Initialize the applicable reporting period and filters. |
+| 5 | Backend | Validate the requested reporting parameters. |
+| 6 | System | Determine the reporting data cutoff. |
+| 7 | System | Identify the required dashboard metrics. |
+| 8 | System | Select verified summary data or applicable source records. |
+| 9 | System | Execute the required reporting queries. |
+| 10 | System | Calculate the requested metrics and grouped results. |
+| 11 | Backend | Apply authorized output restrictions. |
+| 12 | Backend | Return the calculated dashboard information. |
+| 13 | Frontend | Display KPI cards, charts and report tables. |
+| 14 | Frontend | Display the selected filters and latest refresh time. |
+| 15 | Authorized Manager | Select a metric to view its supporting details. |
+
+Dashboard loading must not modify operational
+business records.
+
+The system should avoid repeatedly executing
+equivalent aggregation queries during a single
+dashboard request.
+
+### 10.6. Main Flow – Detailed Report and Drill-down
+
+| Step | Responsible Party | Activity |
+|---|---|---|
+| 1 | Authorized Manager | Select a dashboard metric or chart segment. |
+| 2 | Frontend | Submit the selected report type and applicable filters. |
+| 3 | Backend | Revalidate the user's permissions and data scope. |
+| 4 | Backend | Validate the reporting period and data cutoff. |
+| 5 | System | Retrieve the corresponding authorized source records. |
+| 6 | System | Apply filtering, sorting and pagination. |
+| 7 | System | Calculate the complete report totals. |
+| 8 | Frontend | Display the detailed report. |
+| 9 | Authorized Manager | Review the underlying business information. |
+
+Detailed report totals must match the corresponding
+dashboard metric when using the same filters
+and reporting cutoff.
+
+Pagination must not change the complete report totals.
+
+If the original cutoff cannot be reproduced, the system
+must refresh both the summary and detailed report
+using a consistent new cutoff.
+
+### 10.7. Reporting Calculation Rules
+
+#### 10.7.1. Payment Collections
+
+Payment collections represent successfully collected
+payment amounts during the selected reporting period.
+
+`TotalCollections = SUM(SuccessfulPaymentAmount)`
+
+The calculation must:
+
+- Include successful payment transactions only.
+- Exclude failed and pending payment attempts.
+- Include successful partial payments.
+- Use the verified payment success time.
+- Count each PaymentID exactly once.
+- Attribute collections to the issuing branch.
+
+#### 10.7.2. Net Sales
+
+Net sales represent the final value of invoices
+that first reached Paid status during the selected
+reporting period.
+
+`TotalNetSales = SUM(FullyPaidInvoiceTotal)`
+
+The calculation must:
+
+- Include fully paid invoices only.
+- Use the first full payment time.
+- Use the final invoice amount after discounts.
+- Count each InvoiceID exactly once.
+- Exclude unpaid and partially paid invoices.
+- Preserve the original issuing branch.
+
+Payment collections and net sales are distinct
+reporting metrics.
+
+Invoice details and payment transactions must be
+aggregated independently when combining multiple
+one-to-many relationships.
+
+#### 10.7.3. Product and Package Rankings
+
+Products and service packages must be ranked separately.
+
+Quantity-based rankings use:
+
+`TotalUnitsSold = SUM(EligibleInvoiceDetailQuantity)`
+
+Value-based rankings use:
+
+`TotalItemNetSales = SUM(EligibleNetLineAmount)`
+
+The calculation must:
+
+- Include product or package lines from fully paid invoices.
+- Preserve original selling prices.
+- Apply applicable line discounts once.
+- Allocate invoice-level discounts proportionally
+  to eligible original line amounts.
+- Assign rounding differences to the last eligible line
+  using a deterministic invoice detail order.
+- Ensure that net line amounts reconcile with
+  the final invoice total.
+
+Company management may rank service packages by
+net sales across the last six complete calendar months.
+
+#### 10.7.4. Attendance Counts
+
+Each successful check-in represents one visit.
+
+`TotalCheckIns = COUNT(ValidCheckInID)`
+
+Attendance reports must:
+
+- Group entries using CheckInTime.
+- Exclude denied access attempts.
+- Exclude duplicate scan effects.
+- Support hourly, daily and branch-level filtering.
+- Preserve multiple legitimate visits by the same member.
+
+#### 10.7.5. Branch Occupancy
+
+A visit is active at the selected reporting time when:
+
+`CheckInTime <= ReportTime AND (CheckOutTime IS NULL OR CheckOutTime > ReportTime)`
+
+The occupancy calculation is:
+
+`OccupancyRate = (ActiveVisits / EffectiveBranchCapacity) * 100`
+
+The calculation must:
+
+- Include visitors who entered before the reporting period
+  and remain inside.
+- Include visitors entering exactly at the evaluation time.
+- Exclude visitors leaving exactly at the evaluation time.
+- Use the branch capacity effective at the evaluation time.
+- Preserve historical branch capacity changes.
+- Display the occupancy rate as unavailable when
+  capacity is missing or zero.
+
+Attendance counts and occupancy counts must remain
+separate metrics.
+
+#### 10.7.6. Membership Tier Distribution
+
+The system must count each eligible member once
+using their current loyalty tier.
+
+`TierPercentage = (MembersInTier / TotalClassifiedMembers) * 100`
+
+Supported tiers include:
+
+- Silver.
+- Gold.
+- Platinum.
+
+A member with multiple memberships must not be
+counted multiple times.
+
+When no classified members exist, the system must
+display an appropriate empty state.
+
+#### 10.7.7. Expiring Memberships
+
+The expiration report must include active memberships
+approaching their expiration time.
+
+The default threshold is seven days.
+
+The predefined thresholds are:
+
+- 7 days.
+- 14 days.
+- 30 days.
+
+The proposed expiration condition is:
+
+`EvaluationTime < ExpiryTime AND ExpiryTime <= EvaluationTime + Threshold`
+
+The report must:
+
+- Exclude already expired memberships.
+- Include one row per qualifying membership.
+- Display member code, member name, package name,
+  expiration date and remaining days.
+- Restrict branch-level results to memberships issued
+  by the authorized branch.
+
+#### 10.7.8. Inactive Members
+
+The default inactivity threshold is 30 days.
+
+The report must:
+
+- Identify members with a qualifying active membership.
+- Require the membership to have been active for
+  at least the selected threshold.
+- Check successful attendance across all branches.
+- Include qualifying members who have never checked in.
+- Display each qualifying member only once.
+- Restrict the initial membership selection to the
+  authorized issuing branch.
+- Protect detailed attendance information from
+  unauthorized branches.
+
+A recent successful visit at any branch must prevent
+an incorrect inactivity alert.
+
+#### 10.7.9. Trainer Performance
+
+Trainer performance reporting must include:
+
+- Completed training sessions.
+- Cancelled appointments.
+- Submitted reviews.
+- Average trainer rating.
+- Eligible trainer commissions.
+
+The average rating is calculated using submitted
+ratings only.
+
+`AverageRating = SUM(SubmittedRatings) / COUNT(SubmittedRatings)`
+
+Missing ratings must not be treated as zero.
+
+A trainer without submitted reviews must have
+an unavailable average rating.
+
+Historical performance and commission attribution
+must follow BP-07.
+
+#### 10.7.10. Inventory Reporting
+
+Inventory reports must display:
+
+- Physical quantity.
+- Reserved quantity.
+- Available quantity.
+- Product code and name.
+- Applicable branch.
+
+`AvailableQuantity = QuantityOnHand - ReservedQuantity`
+
+Inventory balances must follow BP-06 and reconcile
+with the corresponding inventory movements.
+
+#### 10.7.11. Payroll Reporting
+
+Payroll reporting must include authorized historical
+base salary and verified commission information.
+
+`MonthlyEarnings = BaseSalary + TotalEligibleCommission`
+
+The system must:
+
+- Preserve finalized payroll values.
+- Identify Draft and Finalized payroll separately.
+- Count each employee's monthly base salary once.
+- Preserve historical commission branch attribution.
+- Restrict compensation information to authorized users.
+
+#### 10.7.12. Company-wide Counts
+
+The company dashboard must calculate:
+
+- TotalBranches using distinct configured branch identifiers.
+- TotalMembers using distinct registered member identifiers.
+- TotalEmployees using distinct active employee identifiers.
+
+Multiple purchases, visits and historical branch assignments
+must not duplicate these counts.
+
+### 10.8. Alternative Flows
+
+#### AF-08-01 – Change Reporting Period
+
+1. The manager selects a different reporting period.
+2. The backend validates the submitted date range.
+3. The system retrieves the corresponding authorized data.
+4. Period-dependent metrics are recalculated.
+5. The frontend refreshes the affected charts and tables.
+
+Current snapshot metrics must remain clearly identified
+when historical filters are selected.
+
+#### AF-08-02 – Cross-branch Comparison
+
+1. Company management selects multiple branches.
+2. The backend verifies system-wide reporting permissions.
+3. The system retrieves comparable business information.
+4. Results are aggregated independently for each branch.
+5. The dashboard displays branch-level comparisons.
+6. The system displays the authorized consolidated total.
+
+Branch managers cannot perform unauthorized
+cross-branch comparisons.
+
+#### AF-08-03 – Historical Occupancy Report
+
+1. The manager selects a branch and historical reporting time.
+2. The system retrieves the applicable historical capacity.
+3. The system identifies visits active at that time.
+4. The occupancy rate is calculated.
+5. The system displays the historical result and
+   authorized supporting records.
+
+Current open visits alone must not be used to
+reconstruct historical occupancy.
+
+#### AF-08-04 – Expiring Membership Monitoring
+
+1. The manager selects an expiration threshold.
+2. The system identifies qualifying active memberships.
+3. Branch authorization restrictions are applied.
+4. The system calculates the remaining validity period.
+5. Results are ordered by the applicable expiration time.
+
+#### AF-08-05 – Inactive Member Monitoring
+
+1. The manager selects an inactivity threshold.
+2. The system identifies eligible members within
+   the permitted membership scope.
+3. The backend checks recent attendance across all branches.
+4. Members with qualifying recent visits are excluded.
+5. Duplicate member results are removed.
+6. The authorized inactive member list is displayed.
+
+Attendance details from unauthorized branches must
+not be disclosed.
+
+#### AF-08-06 – Empty Report Results
+
+1. The system successfully executes the requested query.
+2. No matching business records are found.
+3. The system displays zero for applicable additive metrics.
+4. An empty result message is displayed.
+
+Undefined ratios and averages must be displayed
+as unavailable when their denominators are zero.
+
+#### AF-08-07 – Summary Data Unavailable
+
+1. The system identifies missing or unverified summary data.
+2. The system checks whether a verified source query
+   can provide the requested result.
+3. The system executes the authorized source query
+   when the fallback is available.
+4. The resulting data cutoff is displayed.
+
+If a reliable result cannot be obtained, the system
+must display an appropriate reporting error.
+
+Unavailable data must not be presented as a valid zero.
+
+#### AF-08-08 – Manual Dashboard Refresh
+
+1. The manager requests updated dashboard information.
+2. The backend revalidates authorization.
+3. The system determines a new reporting cutoff.
+4. Updated metrics and supporting information are retrieved.
+5. The frontend displays the updated results.
+6. The latest refresh time is recorded.
+
+Refreshing a dashboard must not duplicate or modify
+original business transactions.     
+
+### 10.9. Exception Flows
+
+| Exception ID | Condition | System Response |
+|---|---|---|
+| EX-08-01 | User is not authenticated. | Require authentication. |
+| EX-08-02 | User lacks dashboard permissions. | Deny access. |
+| EX-08-03 | A branch manager requests another branch's restricted data. | Reject the request. |
+| EX-08-04 | A system administrator requests business revenue. | Deny access. |
+| EX-08-05 | A user requests unauthorized compensation information. | Deny access. |
+| EX-08-06 | Reporting end time is earlier than or equal to the start time. | Reject the invalid period. |
+| EX-08-07 | The selected branch does not exist. | Reject the invalid selection. |
+| EX-08-08 | A reporting threshold is invalid. | Request a valid threshold. |
+| EX-08-09 | Branch capacity is missing or zero. | Display occupancy as unavailable. |
+| EX-08-10 | Historical branch capacity cannot be determined uniquely. | Flag the discrepancy. |
+| EX-08-11 | A trainer has no submitted reviews. | Display the average rating as unavailable. |
+| EX-08-12 | A reporting query times out. | Display a reporting error and allow retry. |
+| EX-08-13 | Summary data is inconsistent with original transactions. | Reject the inconsistent summary and initiate reconciliation. |
+| EX-08-14 | A summary refresh fails before commit. | Preserve the last verified published results. |
+| EX-08-15 | Dashboard totals differ from detailed report totals. | Verify filters, data scope and reporting cutoff. |
+| EX-08-16 | A repeated refresh request is received. | Prevent duplicate summary contributions. |
+| EX-08-17 | A financial transaction has an unresolved status. | Exclude unverified amounts from successful collection totals. |
+| EX-08-18 | The required historical reporting information is unavailable. | Display an appropriate unavailable result. |
+| EX-08-19 | An expired session requests dashboard details. | Require renewed authentication. |
+| EX-08-20 | A database error occurs during summary maintenance. | Roll back uncommitted summary changes. |
+
+### 10.10. Business Rules
+
+#### 10.10.1. Reporting Authorization
+
+- BR-08-01: Dashboard access requires authentication.
+- BR-08-02: The backend must enforce report permissions.
+- BR-08-03: Branch managers may access authorized branch data only.
+- BR-08-04: Company management may access system-wide comparisons.
+- BR-08-05: System administrators must not access business revenue or payroll information.
+- BR-08-06: Detailed reports must preserve dashboard authorization restrictions.
+
+#### 10.10.2. Financial Reporting
+
+- BR-08-07: Only successful payments contribute to collections.
+- BR-08-08: Each successful payment must be counted once.
+- BR-08-09: Successful partial payments contribute to collections.
+- BR-08-10: Failed and pending payments must not increase collections.
+- BR-08-11: Net sales require fully paid invoices.
+- BR-08-12: Each eligible invoice must contribute to net sales once.
+- BR-08-13: Net sales must use the first full payment time.
+- BR-08-14: Collections must use verified payment success times.
+- BR-08-15: Financial reports must use the issuing branch.
+- BR-08-16: Historical sales must preserve original prices and discounts.
+- BR-08-17: Invoice-level discounts must be allocated consistently to eligible item lines.
+- BR-08-18: Joining related records must not duplicate financial amounts.
+
+#### 10.10.3. Attendance and Occupancy
+
+- BR-08-19: Each successful check-in represents one visit.
+- BR-08-20: Denied scans must not increase attendance.
+- BR-08-21: Hourly attendance must use entry timestamps.
+- BR-08-22: Occupancy must use visits active at the selected time.
+- BR-08-23: Historical occupancy must include earlier qualifying visits.
+- BR-08-24: A visit ending exactly at the reporting time must be excluded.
+- BR-08-25: Historical occupancy must use the effective branch capacity.
+- BR-08-26: Missing or zero capacity must not produce a misleading occupancy rate.
+
+#### 10.10.4. Membership and Performance Reporting
+
+- BR-08-27: Expiration monitoring must use configurable thresholds.
+- BR-08-28: Expired memberships must be excluded from upcoming expiration reports.
+- BR-08-29: Each qualifying membership must appear once in expiration reports.
+- BR-08-30: Member inactivity must consider attendance across all branches.
+- BR-08-31: Each inactive member must appear at most once.
+- BR-08-32: Each member must contribute to one applicable loyalty tier.
+- BR-08-33: Products and service packages must be ranked separately.
+- BR-08-34: Only fully paid invoice lines contribute to sales rankings.
+- BR-08-35: Cancelled training appointments must not increase completed session counts.
+- BR-08-36: Missing trainer ratings must not be treated as zero.
+- BR-08-37: Inventory reports must reconcile with verified inventory balances.
+- BR-08-38: Compensation reports must preserve historical payroll information.
+
+#### 10.10.5. Reporting Consistency
+
+- BR-08-39: Reporting times must follow Vietnam local time.
+- BR-08-40: Period start times are inclusive.
+- BR-08-41: Period end times are exclusive.
+- BR-08-42: Dashboard filters and refresh timestamps must be visible.
+- BR-08-43: Dashboard totals must reconcile with corresponding detailed reports.
+- BR-08-44: Summary tables must reconcile with original source transactions.
+- BR-08-45: Summary refresh operations must be safe to repeat.
+- BR-08-46: Failed summary refreshes must preserve previously verified results.
+- BR-08-47: Reporting queries must not modify original business transactions.
+- BR-08-48: Report pagination must not change complete report totals.
+- BR-08-49: Unavailable results must remain distinguishable from valid zero values.
+- BR-08-50: Optimized reporting queries must preserve verified business results.
+
+### 10.11. Reporting Architecture and Summary Maintenance
+
+#### 10.11.1. Proposed Summary Tables
+
+| Summary Table | Aggregation Level | Main Metrics |
+|---|---|---|
+| BRANCH_DAILY_SALES | Branch and business date | Collections and net sales |
+| BRANCH_HOURLY_ATTENDANCE | Branch and hour | Entries, exits and occupancy information |
+| PRODUCT_DAILY_SALES | Product, branch and business date | Sold quantity and net sales |
+| PACKAGE_DAILY_SALES | Package, branch and business date | Sold quantity and net sales |
+
+Each summary table must enforce uniqueness at its
+defined aggregation level.
+
+Summary tables must preserve the reporting definitions
+established in section 10.7.
+
+#### 10.11.2. Proposed Summary Refresh Process
+
+The system should evaluate scheduled incremental
+summary maintenance.
+
+The refresh process must:
+
+1. Identify newly committed or changed source records.
+2. Determine affected branches and reporting periods.
+3. Determine the applicable reporting cutoff.
+4. Recalculate affected summary groups.
+5. Include previously recorded events affected by corrections.
+6. Validate calculated totals against source data.
+7. Replace or update the affected summary records safely.
+8. Record the successful processing checkpoint.
+9. Publish verified summary information.
+10. Record refresh execution information.
+
+Repeated processing of the same source data must not
+increase previously calculated totals.
+
+Late check-out information and authorized attendance
+corrections must refresh all affected occupancy periods.
+
+A historical capacity correction must refresh affected
+occupancy calculations when applicable.
+
+#### 10.11.3. Summary Transaction Management
+
+Summary maintenance must preserve consistent
+published reporting data.
+
+The publication transaction must:
+
+- Protect affected summary records.
+- Preserve uniqueness at the aggregation level.
+- Apply verified summary changes.
+- Advance the corresponding refresh checkpoint.
+- Commit related publication changes together.
+
+A failed publication must not advance the checkpoint
+or expose partially updated reporting results.
+
+#### 10.11.4. Data Freshness
+
+The system must distinguish:
+
+- Business event time.
+- Reporting period.
+- Data processing cutoff.
+- Dashboard refresh time.
+
+Current operational metrics may use optimized
+source queries when more recent information is required.
+
+Historical summary metrics must display their
+latest verified data cutoff.
+
+Stale or unavailable data must be clearly identified.
+
+#### 10.11.5. Reporting Reconciliation
+
+Reporting reconciliation must compare summary results
+against original business transactions using equivalent
+filters, authorization scopes and reporting cutoffs.
+
+The validation must include:
+
+- Successful payment totals.
+- Fully paid invoice totals.
+- Product and package sales quantities.
+- Successful check-in counts.
+- Historical occupancy.
+- Inventory balances.
+- Trainer performance.
+- Payroll and commission totals.
+
+Discrepancies must be recorded and investigated.
+
+A summary table must not replace the original
+business transaction history.
+
+### 10.12. Input and Output Data
+
+#### Input Data
+
+| Attribute | Description |
+|---|---|
+| ReportType | Requested business report |
+| BranchID | Selected authorized branch |
+| BranchIDs | Authorized comparison branches |
+| StartTime | Inclusive reporting start time |
+| EndTime | Exclusive reporting end time |
+| EvaluationTime | Point-in-time evaluation timestamp |
+| GroupBy | Reporting aggregation interval |
+| ProductID | Optional product filter |
+| PackageID | Optional service package filter |
+| TrainerID | Optional trainer filter |
+| ExpirationThreshold | Membership expiration threshold |
+| InactivityThreshold | Inactivity threshold |
+| SortBy | Authorized sorting attribute |
+| PageNumber | Requested report page |
+| PageSize | Number of records per page |
+| DataCutoff | Applicable verified reporting cutoff |
+
+The backend must determine authorized data scopes
+independently of client-submitted filters.
+
+#### Output Data
+
+| Attribute | Description |
+|---|---|
+| ReportType | Generated report identifier |
+| ReportingPeriod | Applied reporting time range |
+| AuthorizedScope | Permitted branch scope |
+| AppliedFilters | Validated reporting parameters |
+| TotalCollections | Successful payment total |
+| TotalNetSales | Fully paid invoice net value |
+| TotalCheckIns | Successful attendance count |
+| ActiveVisits | Visitors active at the evaluation time |
+| OccupancyRate | Calculated branch occupancy |
+| TierDistribution | Member counts and percentages by tier |
+| RankedItems | Authorized product or package rankings |
+| ReportRows | Authorized detailed results |
+| TotalRecords | Complete matching record count |
+| DataAsOf | Verified reporting data cutoff |
+| LastRefreshedAt | Dashboard refresh timestamp |
+| OperationResult | Successful, empty, unavailable or failed result |
+
+### 10.13. Expected Data Operations
+
+| Proposed Entity | Operation | Purpose |
+|---|---|---|
+| BRANCH | SELECT | Retrieve authorized branch information |
+| BRANCH_CAPACITY_HISTORY | SELECT | Retrieve effective historical capacity |
+| MEMBER | SELECT | Calculate member statistics |
+| MEMBERSHIP | SELECT | Identify active and expiring memberships |
+| MEMBERSHIP_SUSPENSION | SELECT | Determine applicable membership status |
+| CHECK_IN | SELECT | Calculate attendance and occupancy |
+| PT_BOOKING | SELECT | Calculate training activity |
+| TRAINER_REVIEW | SELECT | Calculate submitted trainer ratings |
+| INVOICE | SELECT | Calculate net sales |
+| INVOICE_DETAIL | SELECT | Calculate product and package sales |
+| PAYMENT | SELECT | Calculate successful collections |
+| PRODUCT | SELECT | Retrieve product information |
+| PACKAGE | SELECT | Retrieve package information |
+| STOCK | SELECT | Retrieve inventory balances |
+| STOCK_LEDGER | SELECT | Verify inventory movements |
+| LOYALTY_ACCOUNT | SELECT | Calculate current tier distribution |
+| EMPLOYEE | SELECT | Calculate active employee statistics |
+| EMPLOYEE_ASSIGNMENT | SELECT | Determine historical staffing information |
+| TRAINER_COMMISSION | SELECT | Calculate applicable trainer commissions |
+| PAYROLL | SELECT | Retrieve authorized payroll results |
+| PAYROLL_DETAIL | SELECT | Retrieve supporting compensation details |
+| BRANCH_DAILY_SALES | SELECT, INSERT, UPDATE | Maintain daily financial summaries |
+| BRANCH_HOURLY_ATTENDANCE | SELECT, INSERT, UPDATE | Maintain hourly attendance summaries |
+| PRODUCT_DAILY_SALES | SELECT, INSERT, UPDATE | Maintain product sales summaries |
+| PACKAGE_DAILY_SALES | SELECT, INSERT, UPDATE | Maintain package sales summaries |
+| REPORT_REFRESH_LOG | SELECT, INSERT, UPDATE | Track refresh execution and processing checkpoints |
+
+Dashboard users perform authorized read operations.
+
+Summary maintenance writes must be restricted to
+authorized system processes.
+
+### 10.14. Postconditions
+
+#### Successful Dashboard Loading
+
+- Authorized dashboard metrics are displayed.
+- Reporting filters and data freshness information are visible.
+- Financial and operational results follow verified business rules.
+- No unauthorized branch information is disclosed.
+
+#### Successful Detailed Report
+
+- Detailed information matches the selected metric and filters.
+- Complete report totals remain consistent with dashboard values.
+- Pagination preserves the overall result count.
+
+#### Successful Summary Refresh
+
+- Affected summary records contain verified business totals.
+- The processing checkpoint reflects committed updates.
+- Repeated processing does not duplicate contributions.
+
+#### Failed Reporting Operation
+
+- Original business records remain unchanged.
+- Previously verified summary data remains protected.
+- Technical failures are distinguishable from empty results.
+- The requesting user receives an appropriate message.
+
+### 10.15. Process Diagrams
+
+#### 10.15.1. Dashboard and Detailed Reporting Workflow
+
+```mermaid
+flowchart TD
+    A["Open dashboard"] --> B{"Authorized role and scope?"}
+    B -->|No| C["Deny access"]
+    B -->|Yes| D["Validate filters and set cutoff"]
+    D --> E{"Verified summary covers request?"}
+    E -->|Yes| F["Read summary"]
+    E -->|No| G["Query authorized source records"]
+    F --> H["Display metrics and data cutoff"]
+    G --> H
+    H --> I["Select a metric"]
+    I --> J["Recheck scope and show matching details"]
+```
+
+Dashboard and detailed report requests must follow
+the same authorization and reporting definitions.
+
+#### 10.15.2. Summary Maintenance Workflow
+
+```mermaid
+flowchart TD
+    A["Find changed source records"] --> B["Identify affected branches and periods"]
+    B --> C["Rebuild affected totals at one cutoff"]
+    C --> D{"Matches source data?"}
+    D -->|No| E["Log mismatch and keep prior version"]
+    D -->|Yes| F["Publish totals and checkpoint together"]
+    E --> G["Correct and retry"]
+    G --> C
+```
+
+Summary publication must preserve verified source totals.
+
+Processing failures must allow safe recovery without
+duplicating historical contributions.
+
+### 10.16. Acceptance Scenarios
+
+Each scenario must use an independent and reproducible
+initial dataset unless explicitly stated otherwise.
+
+#### Scenario 1 – Payment Collections and Net Sales
+
+Invoice HD009 contains the following service packages.
+
+| Package | Original Amount (VND) | Discount (VND) | Net Amount (VND) |
+|---|---:|---:|---:|
+| Gym | 600,000 | 60,000 | 540,000 |
+| Yoga | 400,000 | 40,000 | 360,000 |
+| Total | 1,000,000 | 100,000 | 900,000 |
+
+The following payment attempts are recorded.
+
+| Payment Date | Payment ID | Status | Amount (VND) |
+|---|---|---|---:|
+| 2027-01-31 | HD009-P01 | Success | 300,000 |
+| 2027-01-31 | HD009-P02 | Failed | 600,000 |
+| 2027-02-01 | HD009-P03 | Success | 600,000 |
+
+Expected reporting results:
+
+| Period | Collections (VND) | Net Sales (VND) |
+|---|---:|---:|
+| January 2027 | 300,000 | 0 |
+| February 2027 | 600,000 | 900,000 |
+| Total | 900,000 | 900,000 |
+
+The failed payment must not contribute to collections.
+
+#### Scenario 2 – Duplicate Aggregation Prevention
+
+HD009 contains two invoice details and two
+successful payment transactions.
+
+Expected results:
+
+- Total collections equal 900,000 VND.
+- Total net sales equal 900,000 VND.
+- Net package line amounts total 900,000 VND.
+- Combined reporting queries must not produce
+  an incorrect total of 1,800,000 VND.
+- Separate successful payments with identical amounts
+  must remain individually countable.
+
+#### Scenario 3 – Historical Branch Occupancy
+
+CN01 has an effective capacity of 100 members.
+
+| Metric | Value |
+|---|---:|
+| Members inside before 17:00 | 10 |
+| Successful entries from 17:00 to before 18:00 | 30 |
+| Exits from 17:00 to before 18:00 | 20 |
+| Active visits at 18:00 | 20 |
+| Occupancy rate | 20% |
+
+No additional entry or exit occurs exactly at 18:00
+in this scenario.
+
+#### Scenario 4 – Occupancy Time Boundaries
+
+| Member | Check-in | Check-out |
+|---|---|---|
+| HV001 | 16:00 | 18:00 |
+| HV002 | 17:00 | NULL |
+| HV003 | 17:30 | 18:30 |
+| HV004 | 18:00 | 19:00 |
+| HV005 | 18:15 | NULL |
+
+At 18:00, the expected active members are:
+
+- HV002
+- HV003
+- HV004
+
+Expected active visits equal three.
+
+#### Scenario 5 – Historical Capacity Change
+
+CN01 has the following capacity history.
+
+| Effective From | Effective To | Capacity |
+|---|---|---:|
+| 2027-01-01 | 2027-02-01 | 100 |
+| 2027-02-01 | NULL | 200 |
+
+Assume 80 active visitors at each evaluation time.
+
+| Evaluation Date | Expected Occupancy |
+|---|---:|
+| 2027-01-15 | 80% |
+| 2027-02-15 | 40% |
+
+Updating current capacity must not change January results.
+
+#### Scenario 6 – Membership Tier Distribution
+
+The system contains 100 classified members.
+
+| Tier | Members | Percentage |
+|---|---:|---:|
+| Silver | 60 | 60% |
+| Gold | 30 | 30% |
+| Platinum | 10 | 10% |
+| Total | 100 | 100% |
+
+Members with multiple purchased memberships must
+contribute only once.
+
+#### Scenario 7 – Expiring Memberships
+
+Assume each membership is active at the evaluation time.
+
+| Membership | Remaining Days | 7-Day Report | 14-Day Report |
+|---|---:|---|---|
+| MS001 | 3 | Included | Included |
+| MS002 | 7 | Included | Included |
+| MS003 | 10 | Excluded | Included |
+| MS004 | 20 | Excluded | Excluded |
+
+Already expired memberships must not appear.
+
+#### Scenario 8 – Cross-branch Member Inactivity
+
+Member HV001 purchased an eligible membership at CN01.
+
+The membership has been active for more than 30 days.
+
+The member visited CN03 yesterday but has not visited
+CN01 during the last 30 days.
+
+Expected results:
+
+- HV001 is excluded from the inactive member report.
+- The CN01 manager cannot access restricted CN03 visit details.
+- The system correctly considers chain-wide attendance.
+
+#### Scenario 9 – Product and Package Rankings
+
+The following fully paid package sales are recorded
+during the six complete calendar months from
+2026-09-01 until 2027-03-01.
+
+| Package | Units Sold | Net Sales (VND) |
+|---|---:|---:|
+| Premium Gym | 5 | 5,000,000 |
+| Standard Gym | 10 | 4,000,000 |
+
+Expected results:
+
+- Standard Gym ranks first by quantity.
+- Premium Gym ranks first by net sales.
+- Product rankings remain separate from package rankings.
+
+#### Scenario 10 – Trainer Performance and Payroll
+
+The reporting dataset follows the historical
+commission scenario defined in BP-07.
+
+| Metric | Expected Value |
+|---|---:|
+| Completed Sessions | 3 |
+| Cancelled Bookings | 1 |
+| Submitted Reviews | 2 |
+| Average Rating | 4.0 |
+| CN01 Commission | 200,000 VND |
+| CN02 Commission | 150,000 VND |
+| Total Commission | 350,000 VND |
+| Monthly Base Salary | 8,000,000 VND |
+| Monthly Earnings | 8,350,000 VND |
+
+The salary must not be duplicated by employee
+assignment or commission joins.
+
+#### Scenario 11 – Inventory Reporting
+
+Product SP01 has the following inventory balances.
+
+| Branch | On Hand | Reserved | Available |
+|---|---:|---:|---:|
+| CN01 | 5 | 2 | 3 |
+| CN02 | 8 | 0 | 8 |
+| Total | 13 | 2 | 11 |
+
+Expected results:
+
+- CN01 management sees three available units.
+- CN02 management sees eight available units.
+- Company management sees eleven available units.
+
+#### Scenario 12 – Reporting Access Control
+
+| Actor | Requested Report | Expected Result |
+|---|---|---|
+| CN01 Manager | CN01 revenue | Allowed |
+| CN01 Manager | CN02 revenue | Denied |
+| CN01 Manager | System-wide comparison | Denied |
+| Company Management | All branch revenue | Allowed |
+| Company Management | Membership tier distribution | Allowed |
+| System Administrator | Employee payroll | Denied |
+| System Administrator | Business revenue | Denied |
+
+#### Scenario 13 – Dashboard Drill-down Consistency
+
+The dashboard displays net sales of 25,000,000 VND.
+
+The corresponding report contains three fully paid invoices.
+
+| Invoice | Net Amount (VND) |
+|---|---:|
+| HD101 | 5,000,000 |
+| HD102 | 8,000,000 |
+| HD103 | 12,000,000 |
+| Total | 25,000,000 |
+
+Expected results:
+
+- Dashboard and detailed report totals match.
+- Both use the same filters and reporting cutoff.
+- Changing the page size does not change the total.
+
+#### Scenario 14 – Repeated Summary Refresh
+
+A verified sales summary contains 900,000 VND
+of successful collections.
+
+The same source transactions are processed again.
+
+Expected results:
+
+- Collections remain 900,000 VND.
+- No duplicate summary contribution exists.
+- The summary remains consistent with source records.
+
+#### Scenario 15 – Summary Refresh Failure
+
+A controlled database failure occurs before summary
+publication is committed.
+
+Expected results:
+
+- Uncommitted summary changes are rolled back.
+- The previous verified summary remains protected.
+- The refresh checkpoint is not incorrectly advanced.
+- A subsequent retry can complete safely.
+
+#### Scenario 16 – Empty and Unavailable Reporting Data
+
+A selected branch has no successful payments
+during the reporting period.
+
+Expected results:
+
+- Collections equal zero.
+- Net sales equal zero when no invoice becomes fully paid.
+- A successful empty report is clearly identified.
+
+If the reporting query fails instead, an unavailable
+or error result must be displayed.
+
+A technical failure must not be presented as
+a valid zero-value report.
+
+### 10.17. Reporting Performance Validation
+
+#### 10.17.1. Benchmark Queries
+
+The reporting implementation must evaluate the
+following benchmark queries.
+
+| Benchmark ID | Reporting Query |
+|---|---|
+| RPT-B01 | Monthly branch revenue |
+| RPT-B02 | Hourly branch attendance |
+| RPT-B03 | Historical branch occupancy |
+| RPT-B04 | Best-selling products |
+| RPT-B05 | Top-revenue service packages |
+| RPT-B06 | Cross-branch revenue comparison |
+| RPT-B07 | Expiring memberships |
+| RPT-B08 | Inactive members |
+
+#### 10.17.2. Dataset Growth Scenarios
+
+| Scenario | Historical Period | Check-in Records |
+|---|---|---:|
+| Small | 1 month | 350,000 |
+| Medium | 3 months | 1,050,000 |
+| Large | 6 months | 2,100,000 |
+| Extended | 12 months | 4,200,000 |
+
+All datasets must contain synthetic records satisfying
+referential integrity and applicable business constraints.
+
+Selected large benchmark tables must satisfy the minimum
+70,000-record requirement.
+
+#### 10.17.3. Proposed Benchmark Implementations
+
+| Implementation | Description |
+|---|---|
+| Baseline | Correct reporting queries using original transaction data |
+| Indexed | Equivalent queries using candidate secondary indexes |
+| Partitioned | Applicable indexed queries using monthly partitions |
+| Summarized | Reporting queries using verified summary tables |
+
+Each applicable implementation must use equivalent
+datasets, filters, reporting periods and source cutoffs.
+
+#### 10.17.4. Measurement Method
+
+The benchmark procedure must:
+
+1. Prepare the documented synthetic dataset.
+2. Validate source record counts and relationships.
+3. Execute documented warm-up runs.
+4. Execute at least 20 measured runs per benchmark case.
+5. Capture query execution statistics.
+6. Collect actual execution plans.
+7. Compare results with the reference implementation.
+8. Record storage and maintenance overhead.
+9. Document the testing environment.
+10. Preserve reproducible benchmark scripts and results.
+
+The collected metrics must include:
+
+- Average execution time.
+- P50 execution time.
+- P95 execution time.
+- P99 execution time.
+- Maximum execution time.
+- CPU time.
+- Logical reads.
+- Actual execution plans.
+- Partition elimination when applicable.
+- Additional storage requirements.
+- Insert and update overhead.
+- Summary refresh duration.
+- Reporting accuracy.
+- Failed requests and timeouts.
+
+#### 10.17.5. Acceptance Criteria
+
+| Metric | Target |
+|---|---|
+| Reporting query P95 execution time | At most 2 seconds per benchmark case |
+| Management dashboard initial loading P95 | At most 3 seconds |
+| Duplicate financial contributions | 0 |
+| Unauthorized report disclosures | 0 |
+| Unexplained reporting discrepancies | 0 |
+| Incorrect historical occupancy results | 0 |
+| Duplicate summary contributions | 0 |
+
+Dashboard loading time must include backend API requests
+and frontend rendering of the required initial metrics.
+
+Database reporting query execution time must be
+measured separately from dashboard rendering time.
+
+All optimized calculations must match the verified
+reference business results.
+
+Performance improvements must be supported by actual
+experimental measurements.
+
+### 10.18. Related Requirements
+
+#### Functional Requirements
+
+- FR-M01-03
+- FR-M02-04
+- FR-M03-06
+- FR-M04-02
+- FR-M04-03
+- FR-M05-02
+- FR-M05-06
+- FR-M06-06
+- FR-M07-05
+- FR-M08-07
+- FR-M08-08
+- FR-RPT-01
+- FR-RPT-02
+- FR-RPT-03
+- FR-RPT-04
+
+#### Non-functional Requirements
+
+- NFR-PERF-04
+- NFR-PERF-05
+- NFR-SCAL-03
+- NFR-SCAL-04
+- NFR-DATA-02
+- NFR-DATA-03
+- NFR-DATA-04
+- NFR-DATA-05
+- NFR-SEC-01
+- NFR-SEC-02
+- NFR-SEC-03
+- NFR-REL-01
+- NFR-REL-02
+- NFR-USE-01
+- NFR-USE-02
+- NFR-MAINT-02
+
+#### Related Operational Problems
+
+- OP-03 – Large Historical Datasets and Slow Reporting
+- OP-04 – Expensive Loyalty and Membership Tier Calculations
 - OP-05 – Inaccurate Employee Assignment History and Commission Calculations
