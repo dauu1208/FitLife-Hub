@@ -69,7 +69,7 @@ Each business process contains the following components.
 FitLife Hub consists of eight primary business processes
 that interact with multiple business modules.
 
-| Process ID | Business Process | Primary Actors | Related Modules |
+| Process ID | Business Process | Participating Actors | Related Modules |
 |---|---|---|---|
 | BP-01 | Member Registration and Account Linking | Prospective Member, AC03, AC05 | M02, M07, Authentication |
 | BP-02 | Membership Purchase and Management | AC01, AC03, AC05 | M01, M02, M03, M05 |
