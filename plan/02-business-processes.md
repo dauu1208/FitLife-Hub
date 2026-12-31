@@ -71,7 +71,7 @@ that interact with multiple business modules.
 
 | Process ID | Business Process | Primary Actors | Related Modules |
 |---|---|---|---|
-| BP-01 | Member Registration and Account Linking | Prospective Member, AC03, AC05 | M02, Authentication |
+| BP-01 | Member Registration and Account Linking | Prospective Member, AC03, AC05 | M02, M07, Authentication |
 | BP-02 | Membership Purchase and Management | AC01, AC03, AC05 | M01, M02, M03, M05 |
 | BP-03 | Invoice, Payment and Loyalty Processing | AC01, AC03, AC04, AC05, AC08 | M03, M05, M06, M07 |
 | BP-04 | Member Check-in and Check-out | AC03, AC05 | M01, M02, M03, M04 |
@@ -318,7 +318,7 @@ flowchart TD
     I --> K{"Online request?"}
     K -->|Yes| L["Create and link account"]
     K -->|No| M["Save desk enrollment"]
-    J -->|No| N["Verify identity and reuse profile"]
+    J -->|No| N{"Desk identity verified?"}
     J -->|Yes| O{"Already linked?"}
     O -->|Yes| P["Offer sign-in or recovery"]
     O -->|No| Q["Verify existing contact"]
@@ -331,7 +331,9 @@ flowchart TD
     T -->|No| U["Rollback changes"]
     T -->|Yes| V["Commit changes"]
     V --> W(["Completed"])
-    N --> W
+    N -->|No| X
+    N -->|Yes| Y["Reuse existing profile"]
+    Y --> W
 ```
 
 The diagram summarizes the primary registration and
@@ -429,7 +431,7 @@ simultaneously.
 | 11 | System | Commit the purchase creation transaction. |
 | 12 | System | Transfer payment processing to BP-03. |
 | 13 | System | Receive the verified invoice settlement outcome. |
-| 14 | System | Apply membership benefits once when the invoice first becomes fully paid. |
+| 14 | System via BP-03 | Apply the membership benefits defined by M03 exactly once within the successful invoice settlement transaction. |
 | 15 | System | Determine the effective status of each membership. |
 | 16 | System | Display the membership information and purchase result. |
 
@@ -489,9 +491,14 @@ to its original validity and suspension rules.
 1. The member or receptionist selects an expired membership.
 2. The system retrieves the previous membership information.
 3. The member selects a new valid start date.
-4. The system creates a new membership period.
-5. The system follows the purchase and settlement process.
-6. The previous expired membership remains unchanged.
+4. The system calculates the new membership period.
+5. The system follows the purchase creation and settlement
+   process defined in section 4.4.
+6. The new membership references the previous membership.
+7. The previous expired membership remains unchanged.
+
+The new membership period is created exactly once
+during the purchase creation transaction.
 
 For the initial release, an expired membership renewal
 may begin on a newly selected valid start date.
@@ -927,5 +934,847 @@ Expected results:
 - NFR-CON-04
 - NFR-SEC-01
 - NFR-SEC-02
+- NFR-REL-01
+- NFR-REL-02
+
+## 5. BP-03 – Invoice, Payment and Loyalty Processing
+
+### 5.1. Process Information
+
+| Attribute | Description |
+|---|---|
+| Process ID | BP-03 |
+| Process Name | Invoice, Payment and Loyalty Processing |
+| Objective | Process payments, maintain accurate invoice balances and apply eligible business benefits exactly once |
+| Primary Actors | AC01 Member, AC04 Sales Staff, AC05 Branch Manager |
+| Supporting Actor | AC03 Receptionist |
+| External Actor | AC08 VNPAY |
+| Supporting Components | Membership Management, Inventory Management, Loyalty Management |
+| Trigger | A customer requests payment for an existing invoice or a payment result is received |
+| Related Modules | M03, M05, M06, M07 |
+| Related Processes | BP-02, BP-06, BP-08 |
+
+### 5.2. Preconditions
+
+- The invoice must exist.
+- The invoice must reference a valid member and issuing branch.
+- The invoice must contain at least one valid invoice detail.
+- The invoice total must reflect the original selling prices
+  and applicable discounts.
+- A new payment attempt requires a positive outstanding balance.
+- The requested payment amount must be greater than zero
+  and must not exceed the outstanding balance.
+- Only one unresolved payment attempt may exist per invoice.
+- The selected payment method must be supported.
+- Staff-assisted payment operations require appropriate
+  authorization.
+- Product reservations must exist for confirmed retail orders
+  when inventory is required.
+- External payment confirmations must be verified before
+  business records are updated.
+
+Payment confirmation processing must also accept repeated
+notifications for previously processed attempts without
+creating duplicate business effects.
+
+### 5.3. Payment Methods and Status Definitions
+
+#### 5.3.1. Supported Payment Methods
+
+| Method | Description | Authorized Initiator |
+|---|---|---|
+| Cash | Payment recorded by authorized staff | AC04, AC05 |
+| Simulated Card | Simulated card payment result | AC04, AC05 |
+| VNPAY Sandbox | Online payment through the external sandbox environment | AC01, AC04 |
+
+Receptionists may assist with membership invoice creation
+and view authorized invoice summaries.
+
+Receptionists cannot independently record cash payments
+or access detailed payment attempt history.
+
+Real financial transactions are outside the scope
+of the initial release.
+
+#### 5.3.2. Invoice Status Definitions
+
+| Status | Description |
+|---|---|
+| Unpaid | No successful payment has been collected. |
+| PartiallyPaid | Successful payments cover part of the invoice total. |
+| Paid | Successful payments cover the entire invoice total. |
+
+#### 5.3.3. Payment Status Definitions
+
+| Status | Description |
+|---|---|
+| Pending | The payment attempt has no verified final outcome. |
+| Success | The payment attempt has been verified as successful. |
+| Failed | The payment attempt has been conclusively identified as unsuccessful. |
+
+An unresolved payment remains Pending until its outcome
+can be verified.
+
+Conflicting or uncertain payment results require
+reconciliation and authorized review.
+
+#### 5.3.4. Invoice Calculation Rules
+
+The following formulas define the payment calculations.
+
+`Subtotal = SUM(Quantity × UnitPrice)`
+
+`InvoiceTotal = Subtotal - TotalDiscount`
+
+`PaidAmount = SUM(Amount of successful payments)`
+
+`RemainingBalance = InvoiceTotal - PaidAmount`
+
+All monetary amounts are represented in VND.
+
+Failed and pending payment attempts must not increase
+the collected amount.
+
+### 5.4. Main Flow – VNPAY Sandbox Payment
+
+| Step | Responsible Party | Activity |
+|---|---|---|
+| 1 | Member or Sales Staff | Select an existing invoice for payment. |
+| 2 | System | Verify authorization and retrieve the current invoice balance. |
+| 3 | Member or Sales Staff | Select VNPAY Sandbox and enter the requested payment amount. |
+| 4 | System | Validate the payment amount and check for unresolved attempts. |
+| 5 | System | Generate a unique payment attempt reference. |
+| 6 | System | Create and commit a Pending payment record. |
+| 7 | Backend | Generate a signed VNPAY Sandbox payment URL. |
+| 8 | Frontend | Redirect the customer to the payment gateway. |
+| 9 | Customer | Complete the simulated payment process. |
+| 10 | VNPAY | Send the payment result to the registered IPN endpoint. |
+| 11 | Backend | Verify the notification integrity and transaction information. |
+| 12 | Backend | Check whether the payment result has already been processed. |
+| 13 | System | Begin the payment settlement transaction and revalidate the invoice and payment attempt. |
+| 14 | System | Record the verified payment result. |
+| 15 | System | Recalculate the successful payment total and remaining balance. |
+| 16 | System | Update the invoice status. |
+| 17 | System | Apply eligible membership, inventory and loyalty effects when the invoice first becomes Paid. |
+| 18 | System | Commit the settlement transaction. |
+| 19 | Backend | Return the appropriate processing response to VNPAY. |
+| 20 | Frontend | Display the verified payment and invoice status to the customer. |
+
+The browser return and server-to-server notification
+may arrive in different orders.
+
+The browser return must not independently modify
+payment, invoice, membership, inventory or loyalty records.
+
+The payment initiation transaction must complete
+before redirecting the customer to the payment gateway.
+
+The system must not hold a database transaction open
+while waiting for the external payment result.
+
+### 5.5. VNPAY Sandbox Integration
+
+#### 5.5.1. Payment Initiation
+
+The backend is responsible for creating the payment
+request using verified invoice information.
+
+Each payment attempt must have its own unique
+transaction reference.
+
+| Parameter | Purpose |
+|---|---|
+| vnp_TmnCode | Identify the configured merchant |
+| vnp_TxnRef | Identify the payment attempt |
+| vnp_Amount | Represent the expected payment amount in gateway units |
+| vnp_ReturnUrl | Redirect the customer's browser after payment |
+| vnp_OrderInfo | Describe the payment |
+| vnp_CreateDate | Record the payment request creation time |
+| vnp_SecureHash | Support payment request integrity verification |
+
+Payment integration credentials must remain
+in the backend configuration.
+
+#### 5.5.2. Return URL
+
+The Return URL is responsible for the customer-facing
+payment result page.
+
+The application must:
+
+- Validate the relevant return information.
+- Retrieve the authorized payment status from the backend.
+- Display the verified business result.
+- Display a pending message when settlement is unresolved.
+- Avoid applying payment or loyalty effects directly.
+
+Closing the browser must not prevent a verified
+server-side payment result from being processed.
+
+#### 5.5.3. IPN URL
+
+The IPN endpoint receives server-to-server payment
+notifications from VNPAY.
+
+The backend must:
+
+1. Verify the notification checksum.
+2. Validate the configured merchant identifier.
+3. Locate the corresponding payment attempt.
+4. Normalize and validate the payment amount.
+5. Validate the gateway response and transaction status.
+6. Detect previously processed payment results.
+7. Reject or flag conflicting transaction information.
+8. Process verified final outcomes through the
+   settlement transaction.
+9. Return the appropriate gateway response.
+
+A successful payment outcome requires the applicable
+successful response and transaction status codes.
+
+Unverified notifications must not grant business benefits.
+
+#### 5.5.4. Integration References
+
+- [VNPAY Sandbox Payment Documentation](https://sandbox.vnpayment.vn/apis/docs/thanh-toan-pay/pay.html)
+- [VNPAY Transaction Query Documentation](https://sandbox.vnpayment.vn/apis/docs/truy-van-hoan-tien/querydr%26refund.html)
+
+### 5.6. Alternative Flows
+
+#### AF-03-01 – Cash Payment
+
+1. Authorized sales staff or a branch manager selects an invoice.
+2. The system retrieves the outstanding balance.
+3. The employee enters the received payment amount.
+4. The system validates the amount and authorization.
+5. The employee confirms receipt of the simulated cash payment.
+6. The system records the payment method, amount,
+   operator and payment time.
+7. The system performs the settlement transaction.
+8. The system displays the updated invoice balance.
+
+#### AF-03-02 – Simulated Card Payment
+
+1. Authorized staff selects the simulated card method.
+2. The system creates a payment attempt.
+3. The simulation returns a successful or failed result.
+4. The system records the attempt outcome.
+5. A successful payment updates the invoice balance.
+6. A failed payment preserves previously collected amounts.
+
+The system must not collect or store real card credentials.
+
+#### AF-03-03 – Partial Payment
+
+1. The customer selects a payment amount below
+   the outstanding invoice balance.
+2. The system validates the payment request.
+3. The payment is successfully confirmed.
+4. The collected amount is updated.
+5. The invoice becomes PartiallyPaid.
+6. The remaining balance is displayed.
+7. The customer may complete another payment after
+   the current attempt reaches a final state.
+
+New membership benefits and loyalty awards remain
+unavailable until full payment.
+
+Existing inventory reservations remain active.
+
+#### AF-03-04 – Payment Retry After Failure
+
+1. A previous attempt is conclusively marked Failed.
+2. The customer requests another payment.
+3. The system retrieves the current outstanding balance.
+4. The system verifies that no unresolved attempt exists.
+5. The system creates a new payment reference.
+6. The selected payment workflow is executed.
+
+The original failed attempt remains available
+in the payment history.
+
+#### AF-03-05 – Duplicate Payment Notification
+
+1. The backend receives a repeated payment notification.
+2. The system verifies the notification and payment reference.
+3. The system identifies a previously processed result.
+4. The system compares the incoming result with
+   the stored payment information.
+5. A matching result receives the appropriate
+   acknowledgment without repeating business effects.
+
+Conflicting notifications must be flagged for review.
+
+#### AF-03-06 – Browser Closed Before Payment Return
+
+1. The customer completes payment at the external gateway.
+2. The customer closes the browser before returning
+   to FitLife Hub.
+3. The backend receives and verifies the IPN.
+4. The system processes the payment settlement.
+5. The customer can retrieve the updated invoice status
+   during a later authenticated session.
+
+#### AF-03-07 – Payment Reconciliation
+
+1. The system identifies an unresolved payment attempt.
+2. The system retrieves the original payment reference
+   and request information.
+3. The backend queries the payment gateway for the result.
+4. The system verifies the returned information.
+5. A verified successful outcome is processed through
+   the same idempotent settlement procedure.
+6. A conclusively failed outcome is recorded as Failed.
+7. An uncertain or conflicting outcome remains unresolved
+   and is referred for authorized review.
+8. The reconciliation result is recorded.
+
+The system must not automatically request another
+customer payment while the previous attempt remains unresolved.
+
+#### AF-03-08 – Return URL Arrives Before IPN
+
+1. The customer returns to the application.
+2. The frontend requests the current payment status.
+3. The backend identifies a Pending payment.
+4. The application displays a pending confirmation message.
+5. The frontend refreshes the status through an
+   authorized read-only operation.
+6. The verified settlement result is displayed
+   when available.
+
+### 5.7. Exception Flows
+
+| Exception ID | Condition | System Response |
+|---|---|---|
+| EX-03-01 | The invoice does not exist. | Reject the payment request. |
+| EX-03-02 | The invoice is already fully paid. | Reject a new payment attempt. |
+| EX-03-03 | The requested amount is zero or negative. | Reject the invalid amount. |
+| EX-03-04 | The requested amount exceeds the remaining balance. | Reject the payment request. |
+| EX-03-05 | Another payment attempt remains unresolved. | Prevent a new attempt and display the current payment status. |
+| EX-03-06 | The payment notification checksum is invalid. | Reject the notification without changing business records. |
+| EX-03-07 | The payment reference is unknown. | Reject the notification and record the integration error. |
+| EX-03-08 | The payment amount does not match the expected amount. | Preserve the existing payment state and flag the discrepancy. |
+| EX-03-09 | The merchant identifier is invalid. | Reject the notification. |
+| EX-03-10 | The payment gateway reports a definitive failure. | Record the failed attempt and preserve earlier successful payments. |
+| EX-03-11 | The payment gateway result is uncertain. | Keep the attempt unresolved and initiate reconciliation. |
+| EX-03-12 | A database error occurs during settlement. | Roll back uncommitted changes and recover the unresolved outcome. |
+| EX-03-13 | The user lacks payment authorization. | Reject the operation without modifying the invoice. |
+| EX-03-14 | A duplicate request contains conflicting information. | Preserve the accepted result and flag the conflict for review. |
+| EX-03-15 | Required inventory or membership records are inconsistent. | Abort internal settlement and refer the transaction for reconciliation. |
+
+Failed and unresolved operations must not generate
+unauthorized membership benefits, duplicate inventory
+deductions or duplicate loyalty awards.
+
+### 5.8. Business Rules
+
+#### 5.8.1. Invoice Rules
+
+- BR-03-01: Every invoice must reference a valid member and issuing branch.
+- BR-03-02: Every confirmed invoice must contain at least one invoice detail.
+- BR-03-03: Original selling prices and discounts must be preserved.
+- BR-03-04: One invoice may have zero or multiple payment attempts.
+- BR-03-05: Only successful payments contribute to the collected amount.
+- BR-03-06: Total accepted payments must not exceed the invoice total.
+- BR-03-07: The invoice creator must remain distinguishable from payment operators.
+- BR-03-08: The first full payment time must be preserved.
+- BR-03-09: Paid invoices must not be overwritten by staff.
+
+#### 5.8.2. Payment Rules
+
+- BR-03-10: Each payment attempt must have a unique identifier.
+- BR-03-11: Each external payment attempt must have a unique transaction reference.
+- BR-03-12: Payment amounts must be positive.
+- BR-03-13: New payment attempts must not exceed the remaining balance.
+- BR-03-14: An invoice may have at most one unresolved payment attempt.
+- BR-03-15: A confirmed failed attempt must remain in payment history.
+- BR-03-16: A retry after a confirmed failure must use a new payment reference.
+- BR-03-17: Browser redirects must not independently settle invoices.
+- BR-03-18: External payment results must be verified before processing.
+- BR-03-19: Repeated payment confirmations must not duplicate collected amounts.
+- BR-03-20: Browser timeouts must not automatically mark payments as Failed.
+- BR-03-21: Conflicting gateway results require reconciliation.
+- BR-03-22: Repeated initiation requests with the same request identity must not create duplicate payment attempts.
+
+#### 5.8.3. Membership and Inventory Rules
+
+- BR-03-23: Membership benefits require full invoice settlement.
+- BR-03-24: Each purchased package must receive its benefits at most once.
+- BR-03-25: Future memberships must respect their original start times.
+- BR-03-26: Included PT sessions must not be granted repeatedly.
+- BR-03-27: Inventory deductions apply only to product invoice lines.
+- BR-03-28: A fully paid retail sale must deduct the corresponding reserved quantities exactly once.
+- BR-03-29: Failed payment attempts must not independently release inventory reservations.
+- BR-03-30: Partially paid and unresolved orders must retain applicable inventory reservations.
+
+#### 5.8.4. Loyalty Rules
+
+- BR-03-31: Loyalty processing begins when an eligible invoice first becomes Paid.
+- BR-03-32: Members earn one point for each full 100,000 VND of eligible invoice value.
+- BR-03-33: Eligible spending uses the final invoice amount after discounts.
+- BR-03-34: Reward points must be rounded down separately for each invoice.
+- BR-03-35: Monetary remainders must not be carried between invoices.
+- BR-03-36: Each invoice may generate at most one positive loyalty award.
+- BR-03-37: Eligible spending must be recorded even when earned points equal zero.
+- BR-03-38: Membership tiers depend on eligible spending over the rolling 12-month period.
+- BR-03-39: Loyalty balances and transaction history must remain consistent.
+- BR-03-40: Every actual membership tier change must be recorded.
+- BR-03-41: Repeated payment confirmations must not increase eligible spending.
+- BR-03-42: Expiring historical spending must not automatically remove accumulated points.
+
+#### 5.8.5. Loyalty Calculation
+
+The following formulas define loyalty processing.
+
+`EarnedPoints = FLOOR(EligibleInvoiceAmount / 100000)`
+
+`NewPointBalance = CurrentPointBalance + EarnedPoints`
+
+Eligible rolling spending is calculated across all branches
+using the first full payment date of eligible invoices.
+
+For an evaluation date, eligible spending includes
+payment dates later than the date 12 calendar months
+earlier and no later than the evaluation date.
+
+| Tier | Minimum Spending (VND) | Maximum Spending (Exclusive) |
+|---|---:|---:|
+| Silver | 0 | 5,000,000 |
+| Gold | 5,000,000 | 10,000,000 |
+| Platinum | 10,000,000 | No upper limit |
+
+The thresholds follow the initial business policies
+defined in section 5.7 of the Business Requirements.
+
+### 5.9. Transaction Boundaries and Idempotency
+
+#### 5.9.1. Transaction A – Payment Initiation
+
+The payment initiation transaction must:
+
+1. Check whether the same initiation request
+   has already been accepted.
+2. Validate the invoice and outstanding balance.
+3. Prevent competing unresolved payment attempts.
+4. Generate a unique payment reference.
+5. Save the Pending payment record.
+6. Commit the transaction.
+
+The external gateway interaction occurs after
+the initiation transaction has been committed.
+
+#### 5.9.2. Transaction B – Payment Settlement
+
+The settlement transaction must:
+
+1. Protect the invoice and payment attempt against
+   competing updates.
+2. Recheck the current payment and invoice states.
+3. Detect duplicate or conflicting outcomes.
+4. Record the verified final payment result.
+5. Recalculate the successful payment total.
+6. Update the remaining balance and invoice status.
+7. Detect the first transition to Paid.
+8. Apply the applicable business effects exactly once.
+9. Commit all related database changes together.
+
+When the invoice first becomes Paid, the applicable
+business effects include:
+
+- Recording the first full payment time.
+- Applying membership benefits.
+- Initializing eligible PT session allowances.
+- Deducting reserved product quantities.
+- Recording inventory movements.
+- Recording eligible loyalty awards.
+- Updating the loyalty account.
+- Updating daily eligible spending.
+- Recalculating the membership tier.
+- Recording an actual tier change.
+
+A failed database operation must roll back
+all uncommitted changes in the settlement transaction.
+
+#### 5.9.3. Idempotency Controls
+
+| Business Operation | Proposed Duplicate Prevention Key |
+|---|---|
+| Payment initiation | Request identity within the authorized caller and operation scope |
+| External payment confirmation | Unique payment reference |
+| Successful gateway transaction | Merchant and gateway transaction identifier |
+| Invoice settlement | InvoiceID and first transition to Paid |
+| Membership benefit allocation | InvoiceDetailID |
+| Inventory sale deduction | InvoiceDetailID and movement type |
+| Loyalty award | InvoiceID and award type |
+| Eligible spending contribution | InvoiceID |
+
+Repeated requests must preserve the original
+committed business outcome.
+
+A conflicting request must not overwrite a previously
+verified payment result.
+
+#### 5.9.4. Recovery and Reconciliation
+
+A successful external payment cannot be reversed
+by rolling back a local database transaction.
+
+The system must preserve sufficient payment information
+to recover unresolved transactions.
+
+Recovery processing must:
+
+- Identify unresolved payment attempts.
+- Query the external gateway when necessary.
+- Verify the returned transaction information.
+- Reuse the idempotent settlement procedure.
+- Record reconciliation outcomes.
+- Escalate unresolved discrepancies for authorized review.
+- Prevent duplicate customer charges during recovery.
+
+Refunds and post-payment adjustments remain outside
+the scope of the initial release.
+
+### 5.10. Input and Output Data
+
+#### Input Data
+
+| Attribute | Description |
+|---|---|
+| InvoiceID | Existing invoice identifier |
+| MemberID | Member associated with the invoice |
+| BranchID | Issuing branch |
+| PaymentMethod | Cash, simulated card or VNPAY Sandbox |
+| RequestedAmount | Requested payment amount |
+| OperatorID | Authorized employee when applicable |
+| IdempotencyKey | Identity of the payment initiation request |
+| PaymentReference | Unique external payment attempt reference |
+| GatewayTransactionID | Transaction identifier supplied by the gateway |
+| GatewayResult | External transaction result |
+| VerificationData | Information required to verify the external notification |
+
+Invoice prices, discounts, remaining balances and
+eligible loyalty amounts must be determined using
+trusted backend records.
+
+#### Output Data
+
+| Attribute | Description |
+|---|---|
+| PaymentID | Payment attempt identifier |
+| PaymentStatus | Pending, Success or Failed |
+| InvoiceStatus | Unpaid, PartiallyPaid or Paid |
+| InvoiceTotal | Final invoice amount after discounts |
+| PaidAmount | Total successful collections |
+| RemainingBalance | Outstanding payment amount |
+| PaymentTime | Verified successful payment time when applicable |
+| FullyPaidAt | First full invoice settlement time when applicable |
+| EarnedPoints | Reward points generated by the invoice |
+| PointBalance | Updated member loyalty balance |
+| CurrentTier | Current membership classification |
+| MembershipResult | Applicable membership benefit outcome |
+| InventoryResult | Applicable inventory settlement outcome |
+| ReconciliationResult | Recovery outcome when required |
+
+Output information must follow the applicable role
+permissions and data access restrictions.
+
+### 5.11. Expected Data Operations
+
+| Proposed Entity | Operation | Purpose |
+|---|---|---|
+| MEMBER | SELECT | Verify the invoice owner |
+| EMPLOYEE | SELECT | Verify payment operator authorization |
+| INVOICE | SELECT | Retrieve invoice totals and current balance |
+| INVOICE | UPDATE | Update settlement status and first full payment time |
+| INVOICE_DETAIL | SELECT | Identify purchased packages and products |
+| PAYMENT | INSERT | Record payment attempts |
+| PAYMENT | SELECT | Retrieve and verify payment information |
+| PAYMENT | UPDATE | Record verified payment outcomes |
+| MEMBERSHIP | SELECT | Identify purchased membership periods |
+| MEMBERSHIP | UPDATE | Apply eligible membership benefits |
+| STOCK | SELECT | Verify reserved product quantities |
+| STOCK | UPDATE | Deduct sold and reserved quantities |
+| STOCK_LEDGER | INSERT | Record inventory sale movements |
+| LOYALTY_ACCOUNT | SELECT | Retrieve existing loyalty information |
+| LOYALTY_ACCOUNT | UPDATE | Update points, spending and current tier |
+| LOYALTY_TRANSACTION | INSERT | Record eligible reward awards |
+| MEMBER_DAILY_SPENDING | INSERT, UPDATE | Maintain daily eligible spending |
+| TIER_RULE | SELECT | Retrieve applicable membership thresholds |
+| TIER_HISTORY | INSERT | Record membership tier changes |
+| PAYMENT_RECONCILIATION | INSERT, UPDATE | Track payment discrepancies and recovery |
+| AUDIT_LOG | INSERT | Record relevant payment operations |
+
+These proposed entities and operations will be validated
+during conceptual and logical database design.
+
+### 5.12. Postconditions
+
+#### Successful Partial Payment
+
+- A successful payment record exists.
+- The invoice is PartiallyPaid.
+- The remaining balance is accurate.
+- New membership benefits remain unavailable.
+- Applicable inventory reservations remain active.
+- No loyalty award has been generated.
+
+#### Successful Full Payment
+
+- The invoice is Paid.
+- The remaining balance is zero.
+- The first full payment time is preserved.
+- Applicable memberships receive their benefits once.
+- Applicable inventory reductions are recorded once.
+- Eligible spending is recorded once.
+- Reward points are granted according to the loyalty rules.
+- Membership tier information is updated when required.
+
+#### Failed Payment
+
+- The failed attempt remains available in payment history.
+- Previously successful payments remain unchanged.
+- No additional business benefits are granted.
+- The existing invoice balance remains accurate.
+
+#### Unresolved Payment
+
+- The payment remains available for reconciliation.
+- No duplicate payment attempt is initiated.
+- Unverified payment outcomes do not grant business benefits.
+- The customer receives an appropriate pending status.
+
+### 5.13. Process Diagrams
+
+#### 5.13.1. Payment Processing Workflow
+
+```mermaid
+flowchart TD
+    A["Load invoice and balance"] --> B{"New request allowed?"}
+    B -->|No| C["Return existing result or reject"]
+    B -->|Yes| D["Save pending attempt"]
+    D --> E{"Payment method?"}
+    E -->|Cash or simulated card| F["Authorized staff records result"]
+    E -->|VNPAY| G["Redirect to Sandbox"]
+    G --> H["Return URL reads current status"]
+    G --> I["IPN or query verifies outcome"]
+    F --> J["Process confirmed outcome"]
+    I -->|Verified and final| J
+    I -->|Unresolved| K["Keep pending and reconcile"]
+```
+
+The Return URL and the server-to-server notification
+are independent communication paths.
+
+Only an authorized internal result or verified external
+outcome may proceed to settlement.
+
+#### 5.13.2. Payment Settlement Workflow
+
+```mermaid
+flowchart TD
+    A["Lock invoice and check attempt"] --> B{"Attempt check?"}
+    B -->|Same result| C["Return saved result"]
+    B -->|Conflict| X["Flag for review"]
+    B -->|Pending and valid| D{"Payment successful?"}
+    D -->|No| E["Record failure only"]
+    D -->|Yes| F["Record success and update balance"]
+    F --> G{"First transition to Paid?"}
+    G -->|No| H["Keep partial balance"]
+    G -->|Yes| I["Settle eligible lines and loyalty once"]
+    E --> J["Commit together"]
+    H --> J
+    I --> J
+```
+
+All database failures during settlement must follow
+the rollback and recovery rules defined in section 5.9.
+
+Duplicate and conflicting outcomes must not repeat
+previously committed business effects.
+
+### 5.14. Acceptance Scenarios
+
+#### Scenario 1 – Multiple Payment Attempts
+
+Invoice HD001 belongs to member HV002 and contains
+two service packages.
+
+| Item | Amount (VND) |
+|---|---:|
+| Gym | 1,500,000 |
+| Yoga | 1,200,000 |
+| Subtotal | 2,700,000 |
+| Discount | 200,000 |
+| Invoice Total | 2,500,000 |
+
+The following payment attempts are recorded.
+
+| Payment ID | Method | Amount (VND) | Status |
+|---|---|---:|---|
+| P01 | Cash | 500,000 | Success |
+| P02 | Simulated Card | 2,000,000 | Failed |
+| P03 | VNPAY Sandbox | 2,000,000 | Success |
+
+Expected invoice outcomes:
+
+| Event | Collected Amount | Remaining Balance | Invoice Status |
+|---|---:|---:|---|
+| Invoice created | 0 | 2,500,000 | Unpaid |
+| P01 succeeds | 500,000 | 2,000,000 | PartiallyPaid |
+| P02 fails | 500,000 | 2,000,000 | PartiallyPaid |
+| P03 pending | 500,000 | 2,000,000 | PartiallyPaid |
+| P03 succeeds | 2,500,000 | 0 | Paid |
+| P03 confirmation repeated | 2,500,000 | 0 | Paid |
+
+Expected database results:
+
+- One invoice.
+- Two invoice details.
+- Three payment attempts.
+- Two successful payments.
+- One failed payment.
+- Two purchased memberships.
+- One loyalty award of 25 points.
+- No inventory deduction for the membership-only invoice.
+
+#### Scenario 2 – Loyalty Tier Upgrade
+
+Assume that HV002 has 30 existing reward points
+and 3,000,000 VND of eligible rolling spending.
+
+HD001 becomes fully paid on December 30, 2026.
+
+| Metric | Before Payment | After Payment |
+|---|---:|---:|
+| Reward Points | 30 | 55 |
+| Eligible Spending | 3,000,000 | 5,500,000 |
+| Membership Tier | Silver | Gold |
+
+Expected results:
+
+- Exactly 25 points are awarded.
+- Eligible spending increases by 2,500,000 VND.
+- One tier upgrade is recorded.
+- Repeated confirmations do not change these results.
+
+#### Scenario 3 – Duplicate Concurrent Notifications
+
+Two independent requests submit the same successful
+VNPAY payment notification simultaneously.
+
+Expected results:
+
+- The payment is credited once.
+- The invoice becomes Paid once.
+- No duplicate membership benefits are generated.
+- No duplicate PT sessions are granted.
+- No duplicate loyalty awards are created.
+- No duplicate inventory deductions occur.
+
+#### Scenario 4 – External Success and Internal Failure
+
+VNPAY confirms a successful payment.
+
+A controlled database failure occurs before
+the settlement transaction is committed.
+
+Expected results:
+
+- Uncommitted settlement changes are rolled back.
+- The original payment reference remains available.
+- The transaction is identified for reconciliation.
+- The customer is not automatically charged again.
+- Verified recovery settles the invoice exactly once.
+
+#### Scenario 5 – Low-value Invoice
+
+A member fully pays an eligible invoice worth 50,000 VND.
+
+Expected results:
+
+- The invoice becomes Paid.
+- Eligible spending increases by 50,000 VND.
+- Zero reward points are earned.
+- No positive loyalty award is created.
+
+#### Scenario 6 – Split Payment and Point Calculation
+
+A customer settles a 250,000 VND invoice
+using two successful payments.
+
+| Payment | Amount (VND) |
+|---|---:|
+| First payment | 80,000 |
+| Second payment | 170,000 |
+| Total | 250,000 |
+
+Expected results:
+
+- The first payment produces no loyalty award.
+- The second payment completes the invoice.
+- The invoice generates exactly two reward points.
+
+#### Scenario 7 – Retail Inventory Settlement
+
+A branch has five product units on hand
+and two units reserved for an order.
+
+The customer fully pays the corresponding invoice.
+
+| Quantity | Before Settlement | After Settlement |
+|---|---:|---:|
+| On-hand Quantity | 5 | 3 |
+| Reserved Quantity | 2 | 0 |
+| Available Quantity | 3 | 3 |
+
+Repeated payment confirmations must preserve
+these inventory balances.
+
+#### Scenario 8 – Payment Reporting Across Months
+
+Invoice HD009 has a final value of 900,000 VND.
+
+The customer successfully pays 300,000 VND in January
+and 600,000 VND in February.
+
+| Period | Collections (VND) | Net Sales (VND) |
+|---|---:|---:|
+| January | 300,000 | 0 |
+| February | 600,000 | 900,000 |
+
+The reporting results must follow the business
+definitions established in the Business Requirements.
+
+### 5.15. Related Requirements
+
+#### Functional Requirements
+
+- FR-M03-03
+- FR-M05-01
+- FR-M05-02
+- FR-M05-03
+- FR-M05-04
+- FR-M05-05
+- FR-M05-06
+- FR-M05-07
+- FR-M06-04
+- FR-M06-05
+- FR-M07-01
+- FR-M07-02
+- FR-M07-03
+- FR-M07-04
+- FR-RPT-01
+
+#### Non-functional Requirements
+
+- NFR-CON-04
+- NFR-DATA-02
+- NFR-DATA-03
+- NFR-DATA-05
+- NFR-SEC-01
+- NFR-SEC-02
+- NFR-SEC-03
 - NFR-REL-01
 - NFR-REL-02
