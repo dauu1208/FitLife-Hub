@@ -563,6 +563,7 @@ For the first release, all branches use the same fixed 60-minute slots starting 
 | FR-M04-06 | AC01, AC03, AC05 | Allow authorized cancellation of a confirmed booking before its start. Keep the cancelled record and release the slot and reserved session once. | After a valid cancellation, another member can book that slot. Repeating the cancellation releases no extra session. |
 | FR-M04-07 | AC02 | Allow only the assigned trainer to mark a delivered, confirmed session as completed. Convert the reservation into one used session and record one commission event with the trainer, branch and session time for M08. | With one reservation and two sessions available before completion, two remain available afterward. A repeated confirmation causes no extra deduction or commission. |
 | FR-M04-08 | AC01, AC02, AC05, AC06 | Allow a member to review their own completed booking once. Restrict rating visibility to the member's own reviews, the trainer's own ratings and authorized management scopes. | HV002 can review their completed session. HV001 cannot review it. A cancelled booking cannot receive a review. |
+| FR-M04-09 | AC01, AC02, AC03, AC05 | List PT appointments by date and status. Members see their own bookings, trainers see assigned bookings, and receptionists and branch managers see bookings at their branch. | HV002 sees their own booking with PT01. PT02 cannot see it. A CN01 receptionist cannot list CN02 bookings. |
 
 ### 5.5. M05 – Sales and Payment Management
 

@@ -2532,4 +2532,923 @@ measured experimental results.
 #### Related Operational Problems
 
 - OP-01 – Peak-hour Check-in Congestion
-- OP-03 – Attendance Data Growth and Reporting Performance
+- OP-03 – Large Historical Datasets and Slow Reporting
+
+## 7. BP-05 – Personal Trainer Booking
+
+### 7.1. Process Information
+
+| Attribute | Description |
+|---|---|
+| Process ID | BP-05 |
+| Process Name | Personal Trainer Booking |
+| Objective | Manage personal training appointments, prevent scheduling conflicts and maintain accurate PT session balances |
+| Primary Actors | AC01 Member, AC02 Personal Trainer, AC03 Receptionist, AC05 Branch Manager |
+| Supporting Actor | AC06 Company Management for authorized rating visibility |
+| Supporting Components | Membership Management, Employee Scheduling, Commission Management |
+| Trigger | A member requests a personal training appointment or an authorized actor performs a booking-related operation |
+| Related Modules | M03, M04, M08 |
+| Related Processes | BP-02, BP-03, BP-04, BP-07, BP-08 |
+| Related Operational Problems | OP-02, OP-05 |
+
+### 7.2. Preconditions
+
+- The requesting user must be authenticated.
+- The requesting user must have permission to perform
+  the selected operation.
+- The selected member must exist.
+- The selected trainer must exist and be authorized
+  to provide personal training services.
+- The selected branch must provide personal training services.
+- Membership and employee scheduling information
+  must be available for verification.
+
+Successful booking confirmation additionally requires:
+
+- A fully paid membership covering the requested session.
+- At least one available PT session.
+- A valid trainer assignment at the selected branch.
+- An approved work shift covering the entire session.
+- No conflicting approved leave.
+- No conflicting confirmed trainer booking.
+- No conflicting confirmed member booking.
+
+### 7.3. Booking Status and Session Definitions
+
+#### 7.3.1. Booking Status
+
+| Status | Description |
+|---|---|
+| Confirmed | The appointment is successfully booked and one PT session is reserved. |
+| Cancelled | The appointment has been cancelled and its reservation released. |
+| Completed | The training session has been delivered and the reserved session has been consumed. |
+
+A rejected booking request must not create a confirmed
+appointment or reserve a PT session.
+
+A cancelled or completed booking must preserve its
+historical information.
+
+#### 7.3.2. PT Session Balance Definitions
+
+| Attribute | Description |
+|---|---|
+| TotalSessions | Total PT sessions granted by the purchased membership |
+| ReservedSessions | Sessions allocated to confirmed appointments |
+| CompletedSessions | Sessions already delivered |
+| AvailableSessions | Sessions remaining for new appointments |
+
+The available PT session balance is calculated using:
+
+`AvailableSessions = TotalSessions - ReservedSessions - CompletedSessions`
+
+The following conditions must always hold:
+
+- TotalSessions >= 0.
+- ReservedSessions >= 0.
+- CompletedSessions >= 0.
+- AvailableSessions >= 0.
+- ReservedSessions + CompletedSessions <= TotalSessions.
+
+#### 7.3.3. Training Slot Definitions
+
+The initial release uses fixed 60-minute training slots.
+
+- Every session starts on the hour.
+- Every session lasts exactly 60 minutes.
+- Every session must fall entirely within an approved shift.
+- Adjacent training sessions are allowed.
+- All branches use the same slot duration.
+- Business dates and times follow Vietnam local time.
+
+The session end time is calculated using:
+
+`SessionEndTime = SessionStartTime + 60 minutes`
+
+### 7.4. Main Flow – Search Available Training Slots
+
+| Step | Responsible Party | Activity |
+|---|---|---|
+| 1 | Member or Receptionist | Open the personal training booking interface. |
+| 2 | System | Verify authentication and data access permissions. |
+| 3 | Member or Receptionist | Select a branch and training date. |
+| 4 | System | Retrieve eligible trainers assigned to the selected branch. |
+| 5 | Member or Receptionist | Select a personal trainer. |
+| 6 | System | Retrieve the trainer's approved work shifts. |
+| 7 | System | Generate fixed 60-minute training slots. |
+| 8 | System | Exclude past slots and slots outside approved shifts. |
+| 9 | System | Exclude slots affected by approved leave. |
+| 10 | System | Exclude existing confirmed trainer appointments. |
+| 11 | System | Display available training slots. |
+
+Searching for available slots must not create a booking
+or reserve a PT session.
+
+Displayed availability may change before confirmation.
+
+Members must only receive bookable slots and permitted
+trainer information.
+
+Private employee scheduling information must remain
+protected.
+
+### 7.5. Main Flow – Confirm Personal Training Booking
+
+| Step | Responsible Party | Activity |
+|---|---|---|
+| 1 | Member or Receptionist | Select an available training slot. |
+| 2 | Member or Receptionist | Select an eligible membership. |
+| 3 | System | Display the booking summary and available PT session balance. |
+| 4 | Member or Receptionist | Submit the booking confirmation request. |
+| 5 | Backend | Verify authentication, authorization and request identity. |
+| 6 | System | Begin the booking transaction. |
+| 7 | System | Recheck whether the request has already been processed. |
+| 8 | System | Validate the requested session date and duration. |
+| 9 | System | Revalidate the trainer's effective branch assignment and approved shift. |
+| 10 | System | Verify that no approved leave conflicts with the session. |
+| 11 | System | Revalidate membership eligibility for the requested session. |
+| 12 | System | Verify trainer availability across all branches. |
+| 13 | System | Verify member availability across all branches. |
+| 14 | System | Atomically reserve one available PT session. |
+| 15 | System | Create a unique booking with Confirmed status. |
+| 16 | System | Record the request identity and booking information. |
+| 17 | System | Commit the booking transaction. |
+| 18 | System | Display the confirmed appointment and updated session balance. |
+
+The booking and session reservation must succeed
+or fail together.
+
+Availability displayed during the search process
+does not guarantee successful confirmation.
+
+The system must revalidate all critical conditions
+during the confirmation transaction.
+
+### 7.6. Alternative Flows
+
+#### AF-05-01 – Receptionist-Assisted Booking
+
+1. The member requests booking assistance at a branch.
+2. The receptionist identifies the member.
+3. The system verifies the receptionist's branch scope.
+4. The receptionist selects an eligible membership.
+5. The receptionist selects a trainer and available slot.
+6. The system follows the standard booking confirmation process.
+7. The responsible employee is recorded.
+
+The appointment must belong to the identified member.
+
+#### AF-05-02 – Booking Cancellation
+
+1. An authorized member, receptionist or branch manager
+   selects a confirmed appointment.
+2. The system verifies ownership or branch authorization.
+3. The system begins a cancellation transaction.
+4. The system verifies that the appointment remains Confirmed.
+5. The system verifies that the session has not started.
+6. The booking status changes to Cancelled.
+7. The system releases exactly one reserved PT session.
+8. Cancellation information and the responsible actor
+   are recorded.
+9. The transaction is committed.
+10. The released training slot becomes available for
+    eligible future bookings.
+
+Repeated cancellation must not release additional sessions.
+
+The original booking record must remain available
+for historical reporting.
+
+#### AF-05-03 – Booking a Previously Cancelled Slot
+
+1. A confirmed booking is successfully cancelled.
+2. The released slot becomes available.
+3. Another eligible member selects the slot.
+4. The system performs the standard confirmation process.
+5. A new booking identifier is generated.
+
+The previous cancelled booking remains unchanged.
+
+#### AF-05-04 – Training Session Completion
+
+1. The assigned trainer selects a delivered appointment.
+2. The system verifies trainer identity and authorization.
+3. The system verifies that the appointment remains Confirmed.
+4. The system begins the completion transaction.
+5. The system retrieves the trainer's effective assignment
+   and commission policy at the session start time.
+6. The system validates the historical training branch.
+7. The booking status changes to Completed.
+8. ReservedSessions decreases by one.
+9. CompletedSessions increases by one.
+10. The system records exactly one trainer commission.
+11. The system records completion information.
+12. The transaction is committed.
+
+The available session balance must remain unchanged
+during the conversion of a reservation into a completed session.
+
+Repeated completion requests must not create additional
+session deductions or commissions.
+
+#### AF-05-05 – Trainer Review
+
+1. The member selects their own completed appointment.
+2. The system verifies booking ownership.
+3. The system verifies the Completed status.
+4. The system checks whether a review already exists.
+5. The member submits a valid rating and optional feedback.
+6. The system records the review.
+
+Each completed booking may receive at most one review.
+
+Review visibility must follow the role permissions
+defined in the Business Requirements.
+
+#### AF-05-06 – Repeated Booking Request
+
+1. The backend receives a previously processed request.
+2. The system verifies the request identity, actor and payload.
+3. The system retrieves the original committed result.
+4. The original result is returned.
+
+The repeated request must not create another booking
+or reserve another PT session.
+
+#### AF-05-07 – Trainer Transfer Before Completion Confirmation
+
+1. A trainer delivers a session at the original branch.
+2. The trainer is subsequently transferred to another branch.
+3. The trainer confirms the previously delivered session.
+4. The system retrieves the assignment and commission
+   policy effective at the original session start time.
+5. The commission is attributed to the original branch.
+
+The trainer's current assignment must not overwrite
+historical commission information.
+
+#### AF-05-08 – View Personal Training Appointments
+
+1. An authorized user opens the appointment list.
+2. The system determines the permitted data scope.
+3. The user selects a date or status filter.
+4. The system retrieves authorized appointments.
+5. The system displays the matching results.
+
+Appointment visibility follows these rules:
+
+- Members can view their own appointments.
+- Trainers can view appointments assigned to them.
+- Receptionists can view appointments at their branch.
+- Branch managers can view appointments at their branch.
+
+### 7.7. Exception Flows
+
+| Exception ID | Condition | System Response |
+|---|---|---|
+| EX-05-01 | Member does not exist. | Reject the booking request. |
+| EX-05-02 | Trainer does not exist or is unavailable. | Reject the selected trainer. |
+| EX-05-03 | Membership is unpaid or partially paid. | Reject the booking. |
+| EX-05-04 | Membership expires before the requested session ends. | Reject the incompatible membership. |
+| EX-05-05 | Membership has not started at the requested session time. | Reject the booking. |
+| EX-05-06 | An approved membership suspension overlaps the session. | Reject the affected membership. |
+| EX-05-07 | Membership does not include personal training benefits. | Reject the selection. |
+| EX-05-08 | No available PT sessions remain. | Reject the booking without changing balances. |
+| EX-05-09 | The requested slot is in the past or has started. | Reject the invalid slot. |
+| EX-05-10 | The requested slot violates the fixed session duration. | Reject the invalid time range. |
+| EX-05-11 | The trainer has no approved shift covering the session. | Reject the booking. |
+| EX-05-12 | The trainer has approved leave. | Reject the conflicting slot. |
+| EX-05-13 | The trainer already has a confirmed appointment. | Return a booking conflict. |
+| EX-05-14 | The member already has a conflicting appointment. | Return a member scheduling conflict. |
+| EX-05-15 | Concurrent requests compete for the same slot. | Allow only one successful confirmation. |
+| EX-05-16 | Concurrent requests compete for the final PT session. | Allow only one successful reservation. |
+| EX-05-17 | Cancellation is requested after the session starts. | Reject ordinary cancellation. |
+| EX-05-18 | An appointment has already been cancelled. | Preserve the cancellation and session balance. |
+| EX-05-19 | An appointment has already been completed. | Prevent duplicate completion effects. |
+| EX-05-20 | An unauthorized trainer attempts completion. | Deny the operation. |
+| EX-05-21 | A member attempts to review an unrelated or incomplete booking. | Reject the review. |
+| EX-05-22 | A review already exists for the booking. | Prevent duplicate reviews. |
+| EX-05-23 | Historical assignment or commission information is inconsistent. | Roll back completion and flag the discrepancy for investigation. |
+| EX-05-24 | The user lacks the required permission. | Deny the operation. |
+| EX-05-25 | A database error occurs during processing. | Roll back all uncommitted changes. |
+| EX-05-26 | A repeated request contains conflicting information. | Reject the conflicting request. |
+| EX-05-27 | The membership does not cover the selected branch. | Reject the booking. |
+
+Rejected or failed operations must preserve existing
+valid appointments, PT session balances and commission records.
+
+### 7.8. Business Rules
+
+#### 7.8.1. Scheduling Rules
+
+- BR-05-01: Every booking must reference an existing member.
+- BR-05-02: Every booking must reference an existing trainer.
+- BR-05-03: Every booking must reference a valid service branch.
+- BR-05-04: Every booking must reference one qualifying membership.
+- BR-05-05: Each training session must last exactly 60 minutes.
+- BR-05-06: Each session must start on the hour.
+- BR-05-07: A new booking must target a future session.
+- BR-05-08: A session must fall entirely within an approved trainer shift.
+- BR-05-09: The trainer must have a valid assignment at the training branch.
+- BR-05-10: Approved leave must not overlap the requested session.
+- BR-05-11: A trainer may have at most one confirmed booking per time slot across all branches.
+- BR-05-12: A member may have at most one confirmed booking per time slot across all branches.
+
+#### 7.8.2. Membership and Session Rules
+
+- BR-05-13: Booking requires a fully paid membership.
+- BR-05-14: The membership must cover the requested personal training service and branch.
+- BR-05-15: The membership must remain valid throughout the requested session.
+- BR-05-16: An approved suspension must not overlap the requested session.
+- BR-05-17: At least one available PT session is required.
+- BR-05-18: Every confirmed booking reserves exactly one PT session.
+- BR-05-19: Available PT sessions must never become negative.
+- BR-05-20: Reservations must belong to the selected membership.
+- BR-05-21: Searching available slots must not reserve PT sessions.
+
+#### 7.8.3. Cancellation Rules
+
+- BR-05-22: Only authorized actors may cancel appointments.
+- BR-05-23: Ordinary cancellation is allowed only before the scheduled start time.
+- BR-05-24: Only Confirmed appointments may transition to Cancelled.
+- BR-05-25: Cancellation must release exactly one reserved session.
+- BR-05-26: Cancelled bookings must remain in historical records.
+- BR-05-27: Cancelled appointments must not generate commissions.
+- BR-05-28: A released future slot may be booked again.
+
+#### 7.8.4. Completion and Commission Rules
+
+- BR-05-29: Only the assigned trainer may confirm a delivered session.
+- BR-05-30: Only Confirmed appointments may transition to Completed.
+- BR-05-31: Completion must convert one reserved session into one completed session.
+- BR-05-32: Completion must not deduct the same entitlement twice.
+- BR-05-33: Every successfully completed booking must generate one applicable commission record.
+- BR-05-34: Each booking may generate at most one commission.
+- BR-05-35: Commission calculations must use the assignment effective at the session start time.
+- BR-05-36: Commission calculations must use the rate effective at the session start time.
+- BR-05-37: The training branch must match the applicable historical assignment.
+- BR-05-38: Attendance check-in alone must not complete a PT session.
+
+#### 7.8.5. Review Rules
+
+- BR-05-39: Only the member associated with the booking may submit its review.
+- BR-05-40: Only Completed bookings may receive reviews.
+- BR-05-41: Each booking may receive at most one review.
+- BR-05-42: Reviews must reference the original booking.
+- BR-05-43: Review and rating visibility must follow authorized data scopes.
+
+#### 7.8.6. Concurrency and Consistency Rules
+
+- BR-05-44: Booking creation and session reservation must be atomic.
+- BR-05-45: Cancellation and reservation release must be atomic.
+- BR-05-46: Completion, session consumption and commission recording must be atomic.
+- BR-05-47: Concurrent requests must not create duplicate confirmed appointments.
+- BR-05-48: Concurrent requests must not consume more sessions than available.
+- BR-05-49: Repeated requests must preserve their original committed effects.
+- BR-05-50: Failed transactions must preserve previously committed business records.
+- BR-05-51: Successful operations must be confirmed only after commit.
+- BR-05-52: Conflicting future bookings must be resolved before approving affected shift changes, leave or employee transfers.
+
+### 7.9. Transaction Management and Concurrency Control
+
+#### 7.9.1. Transaction A – Booking Confirmation
+
+The booking confirmation transaction must:
+
+1. Verify the request identity and authorization.
+2. Revalidate the requested training slot.
+3. Revalidate trainer assignment, approved shifts and leave.
+4. Revalidate membership eligibility.
+5. Protect trainer and member availability against
+   competing transactions.
+6. Atomically reserve one available PT session.
+7. Insert one confirmed booking.
+8. Preserve the request identity and booking result.
+9. Commit all related changes together.
+
+If a competing transaction confirms the same slot,
+the unsuccessful transaction must roll back all
+uncommitted changes, including its session reservation.
+
+#### 7.9.2. Transaction B – Booking Cancellation
+
+The cancellation transaction must:
+
+1. Retrieve and protect the target booking.
+2. Verify the actor's cancellation permission.
+3. Verify that the booking remains Confirmed.
+4. Verify that the scheduled start time has not been reached.
+5. Change the status to Cancelled.
+6. Release exactly one reservation from the original membership.
+7. Record cancellation information.
+8. Commit all related changes together.
+
+A conditional status update must prevent multiple
+cancellations from releasing the same reservation.
+
+#### 7.9.3. Transaction C – Session Completion
+
+The completion transaction must:
+
+1. Retrieve and protect the target booking.
+2. Verify the assigned trainer.
+3. Verify that the session has been delivered.
+4. Verify the current booking status.
+5. Retrieve the effective historical employee assignment.
+6. Retrieve the applicable commission policy.
+7. Change the booking status to Completed.
+8. Decrease reserved sessions by one.
+9. Increase completed sessions by one.
+10. Create the corresponding commission record.
+11. Record completion information.
+12. Commit all related changes together.
+
+Any failure must roll back uncommitted completion,
+session balance and commission changes.
+
+#### 7.9.4. Proposed Concurrency Controls
+
+| Business Operation | Proposed Control |
+|---|---|
+| Trainer scheduling | Unique filtered index on TrainerID and SessionStartTime for Confirmed bookings |
+| Member scheduling | Unique filtered index on MemberID and SessionStartTime for Confirmed bookings |
+| Session reservation | Atomic conditional update |
+| Booking cancellation | Conditional status update |
+| Session completion | Conditional status update |
+| Commission generation | Unique BookingID in trainer commission records |
+| Trainer review | Unique BookingID in review records |
+| Repeated requests | Request identity and payload validation |
+| Shift and leave changes | Coordinated scheduling transactions |
+| Transaction consistency | Commit and rollback management |
+
+The uniqueness constraints must apply across all branches.
+
+Strict request arrival ordering is outside the scope
+of the initial release.
+
+#### 7.9.5. Booking Status Transitions
+
+| Current Status | Requested Status | Allowed |
+|---|---|---|
+| Confirmed | Cancelled | Yes, before the session starts |
+| Confirmed | Completed | Yes, after delivery verification |
+| Cancelled | Confirmed | No |
+| Cancelled | Completed | No |
+| Completed | Cancelled | No |
+| Completed | Confirmed | No |
+
+A new appointment following cancellation must use
+a new booking identifier.
+
+Repeated requests for an already committed outcome
+must not duplicate business effects.
+
+### 7.10. Input and Output Data
+
+#### Input Data
+
+| Attribute | Description |
+|---|---|
+| RequestID | Unique request identity |
+| BookingID | Existing appointment identifier when applicable |
+| MemberID | Member requesting the training session |
+| MembershipID | Membership providing the PT entitlement |
+| TrainerID | Selected personal trainer |
+| BranchID | Selected training branch |
+| SessionStartTime | Requested session start date and time |
+| SessionEndTime | Calculated session end date and time |
+| OperatorID | Authenticated responsible employee when applicable |
+| CancellationReason | Reason for cancellation when applicable |
+| Rating | Submitted trainer rating |
+| ReviewComment | Optional member feedback |
+
+The backend must determine the authenticated actor,
+authorization scope, applicable membership benefits
+and trusted business timestamps.
+
+#### Output Data
+
+| Attribute | Description |
+|---|---|
+| BookingID | Unique appointment identifier |
+| BookingStatus | Confirmed, Cancelled or Completed |
+| TrainerID | Assigned personal trainer |
+| BranchID | Training branch |
+| SessionStartTime | Scheduled start time |
+| SessionEndTime | Scheduled end time |
+| TotalSessions | Original PT session allowance |
+| ReservedSessions | Current reserved session count |
+| CompletedSessions | Current completed session count |
+| AvailableSessions | Remaining bookable sessions |
+| CommissionResult | Authorized commission processing outcome |
+| ReviewResult | Review submission outcome |
+| OperationResult | Successful, rejected or failed operation |
+| ReasonCode | Business or technical result code |
+
+Financial information and private employee data must
+only be returned to authorized users.
+
+### 7.11. Expected Data Operations
+
+| Proposed Entity | Operation | Purpose |
+|---|---|---|
+| MEMBER | SELECT | Identify the member |
+| EMPLOYEE | SELECT | Verify the trainer and responsible employee |
+| BRANCH | SELECT | Verify the training branch |
+| PACKAGE | SELECT | Verify personal training benefits |
+| PACKAGE_BRANCH | SELECT | Verify branch eligibility |
+| MEMBERSHIP | SELECT | Retrieve membership validity and session balances |
+| MEMBERSHIP | UPDATE | Reserve, release or consume PT sessions |
+| MEMBERSHIP_SUSPENSION | SELECT | Verify suspension periods |
+| EMPLOYEE_ASSIGNMENT | SELECT | Determine the effective trainer assignment |
+| WORK_SHIFT | SELECT | Retrieve approved work shifts |
+| LEAVE_REQUEST | SELECT | Identify approved leave |
+| PT_BOOKING | SELECT | Retrieve appointments and detect conflicts |
+| PT_BOOKING | INSERT | Create a confirmed appointment |
+| PT_BOOKING | UPDATE | Record cancellation or completion |
+| BOOKING_REQUEST | SELECT, INSERT | Preserve request identities and outcomes |
+| COMMISSION_POLICY | SELECT | Retrieve the applicable commission rate |
+| TRAINER_COMMISSION | INSERT | Record the completed session commission |
+| TRAINER_REVIEW | SELECT | Check existing feedback |
+| TRAINER_REVIEW | INSERT | Record member feedback |
+| AUDIT_LOG | INSERT | Preserve relevant booking operations |
+
+The final data structure will be validated during
+conceptual, logical and physical database design.
+
+### 7.12. Postconditions
+
+#### Successful Booking
+
+- Exactly one confirmed booking exists.
+- Exactly one PT session has been reserved.
+- The member's available session balance decreases by one.
+- No conflicting trainer or member booking exists.
+
+#### Successful Cancellation
+
+- The original booking remains available as Cancelled.
+- Exactly one reservation has been released.
+- The available session balance increases by one.
+- No commission is generated.
+
+#### Successful Completion
+
+- The booking is marked Completed.
+- One reserved session becomes one completed session.
+- The available session balance remains unchanged.
+- Exactly one applicable commission is recorded.
+- The member becomes eligible to submit a review.
+
+#### Failed Operation
+
+- Previously committed booking records remain consistent.
+- No unauthorized reservation or deduction occurs.
+- No duplicate commission or review is created.
+- The requesting user receives an appropriate response.
+
+### 7.13. Process Diagrams
+
+#### 7.13.1. Booking Confirmation Workflow
+
+```mermaid
+flowchart TD
+    A["Show available slots"] --> B["Member or receptionist submits"]
+    B --> C{"Same request already committed?"}
+    C -->|Yes| D["Return saved result"]
+    C -->|No| E["Recheck shift, eligibility and availability"]
+    E --> F{"All checks pass?"}
+    F -->|No| X["Roll back and explain"]
+    F -->|Yes| G["Reserve one session and insert booking"]
+    G --> H{"Commit successful?"}
+    H -->|Yes| I["Return BookingID"]
+    H -->|Conflict or failure| X
+```
+
+Booking confirmation must follow the transaction and
+concurrency rules defined in section 7.9.
+
+#### 7.13.2. Booking Lifecycle Workflow
+
+```mermaid
+flowchart TD
+    A["Confirmed"] --> B{"Requested action?"}
+    B -->|Cancel| C{"Authorized and before start?"}
+    C -->|Yes| D["Cancelled: release reservation"]
+    C -->|No| X["Reject without changes"]
+    B -->|Complete| E{"Assigned trainer and delivered?"}
+    E -->|No| X
+    E -->|Yes| F["Validate historical assignment and rate"]
+    F -->|Invalid| G["Flag for review"]
+    F -->|Valid| H["Completed: consume reservation and record commission"]
+    H --> I["Allow one member review"]
+```
+
+All cancellation and completion operations must
+preserve the original booking history.
+
+Database failures must follow the rollback rules
+defined in section 7.9.
+
+### 7.14. Acceptance Scenarios
+
+#### Scenario 1 – Available Training Slots
+
+Trainer PT01 has an approved work shift at CN01.
+
+| Attribute | Value |
+|---|---|
+| Training Date | 2027-01-10 |
+| Shift Start | 17:00 |
+| Shift End | 20:00 |
+| Session Duration | 60 minutes |
+| Existing Booking | 18:00 to 19:00 |
+
+Expected available slots:
+
+| Time Slot | Availability |
+|---|---|
+| 17:00 to 18:00 | Available |
+| 18:00 to 19:00 | Unavailable |
+| 19:00 to 20:00 | Available |
+
+Searching for slots must not reserve a session.
+
+#### Scenario 2 – Concurrent Trainer Booking
+
+Two eligible members submit independent booking requests
+simultaneously.
+
+| Attribute | Request A | Request B |
+|---|---|---|
+| Member | HV001 | HV002 |
+| Trainer | PT01 | PT01 |
+| Branch | CN01 | CN01 |
+| Date | 2027-01-10 | 2027-01-10 |
+| Start Time | 18:00 | 18:00 |
+| Available Sessions Before Booking | 5 | 5 |
+
+Expected results:
+
+- Exactly one booking is confirmed.
+- Exactly one competing request receives a conflict.
+- The successful member has four available sessions.
+- The unsuccessful member retains five available sessions.
+- The trainer has exactly one confirmed appointment
+  for the requested slot.
+
+The test must not assume which member succeeds.
+
+#### Scenario 3 – Concurrent Member Booking
+
+Member HV001 attempts to book two different trainers
+for the same time slot at different branches.
+
+| Attribute | Request A | Request B |
+|---|---|---|
+| Member | HV001 | HV001 |
+| Trainer | PT01 | PT02 |
+| Branch | CN01 | CN02 |
+| Date | 2027-01-10 | 2027-01-10 |
+| Start Time | 18:00 | 18:00 |
+
+Both appointments are otherwise eligible.
+
+Expected results:
+
+- Exactly one booking is confirmed.
+- Exactly one PT session is reserved.
+- The member has no conflicting confirmed appointment.
+
+#### Scenario 4 – Final Available PT Session
+
+A membership has only one available PT session.
+
+Two independent requests attempt to book different
+eligible time slots simultaneously.
+
+Expected results:
+
+- Exactly one reservation succeeds.
+- Exactly one appointment is confirmed.
+- AvailableSessions becomes zero.
+- No negative session balance occurs.
+- The unsuccessful request creates no appointment.
+
+#### Scenario 5 – Booking Cancellation and Rebooking
+
+A membership initially provides five PT sessions.
+
+| Event | Total | Reserved | Completed | Available |
+|---|---:|---:|---:|---:|
+| Initial balance | 5 | 0 | 0 | 5 |
+| Booking confirmed | 5 | 1 | 0 | 4 |
+| Booking cancelled | 5 | 0 | 0 | 5 |
+| Cancellation repeated | 5 | 0 | 0 | 5 |
+| New booking confirmed | 5 | 1 | 0 | 4 |
+
+Expected results:
+
+- The original cancelled booking remains available.
+- Repeated cancellation releases no additional session.
+- The new appointment receives a different BookingID.
+
+#### Scenario 6 – Training Completion
+
+A member completes a confirmed personal training session.
+
+| Event | Total | Reserved | Completed | Available |
+|---|---:|---:|---:|---:|
+| Before booking | 5 | 0 | 0 | 5 |
+| Booking confirmed | 5 | 1 | 0 | 4 |
+| Training completed | 5 | 0 | 1 | 4 |
+| Completion repeated | 5 | 0 | 1 | 4 |
+
+Expected results:
+
+- Exactly one completed session is recorded.
+- Exactly one commission is generated.
+- The available balance remains four.
+- Repeated confirmation does not change the results.
+
+#### Scenario 7 – Trainer Transfer and Commission Accuracy
+
+Trainer PT01 transfers from CN01 to CN02 at
+2027-01-16 00:00.
+
+| Branch | Commission per Completed Session (VND) |
+|---|---:|
+| CN01 | 100,000 |
+| CN02 | 150,000 |
+
+The following appointments are recorded.
+
+| Booking | Session Start | Branch | Status | Commission (VND) |
+|---|---|---|---|---:|
+| BK01 | 2027-01-10 08:00 | CN01 | Completed | 100,000 |
+| BK02 | 2027-01-15 18:00 | CN01 | Completed | 100,000 |
+| BK03 | 2027-01-16 08:00 | CN02 | Completed | 150,000 |
+| BK04 | 2027-01-20 09:00 | CN02 | Cancelled | 0 |
+
+Expected results:
+
+- CN01 commission equals 200,000 VND.
+- CN02 commission equals 150,000 VND.
+- Total commission equals 350,000 VND.
+- Confirming BK02 after the transfer preserves its
+  historical CN01 assignment.
+- Cancelled appointments generate no commission.
+
+#### Scenario 8 – Duplicate Booking Request
+
+The same authorized booking request is submitted twice
+with the same RequestID and payload.
+
+Expected results:
+
+- Exactly one booking exists.
+- Exactly one PT session is reserved.
+- Both responses identify the same committed booking.
+
+#### Scenario 9 – Database Failure During Booking
+
+A controlled database failure occurs after reserving
+a PT session but before committing the booking.
+
+Expected results:
+
+- The reservation is rolled back.
+- No confirmed appointment remains.
+- The available session balance is restored.
+- A valid retry can be processed safely.
+
+#### Scenario 10 – Trainer Review
+
+Member HV002 completes a training session with PT01
+and submits a valid rating.
+
+Expected results:
+
+- Exactly one review is recorded.
+- A duplicate review is rejected.
+- Another member cannot review the booking.
+- A cancelled booking cannot receive a review.
+- The review is available to authorized users only.
+
+#### Scenario 11 – Schedule Change Conflict
+
+Trainer PT01 has a confirmed appointment from
+18:00 to 19:00.
+
+The trainer requests leave covering the same period.
+
+Expected results:
+
+- The existing confirmed appointment is detected.
+- Conflicting leave cannot be approved until the
+  affected appointment is resolved.
+- A pending or rejected request does not invalidate
+  the existing approved work shift.
+
+#### Scenario 12 – Concurrent Cancellation and Completion
+
+A cancellation request and a completion request
+target the same confirmed booking.
+
+The system must revalidate the appointment status,
+authorization and timing rules inside each transaction.
+
+Expected results:
+
+- At most one valid final state transition occurs.
+- The reservation cannot be both released and consumed.
+- A cancelled booking generates no commission.
+- A completed booking generates exactly one commission.
+
+### 7.15. Concurrency Validation Strategy
+
+The booking implementation must be evaluated using
+independent database sessions and concurrent API clients.
+
+The proposed benchmark dataset contains 100,000
+synthetic PT_BOOKING records.
+
+The validation process must include:
+
+- Concurrent requests for the same trainer and time slot.
+- Concurrent requests for the same member and time slot.
+- Concurrent requests targeting the final available PT session.
+- Booking cancellation followed by rebooking.
+- Duplicate request submission.
+- Concurrent cancellation and completion.
+- Controlled database failures.
+- Historical trainer assignment verification.
+- Repeated commission generation attempts.
+
+The following acceptance criteria must be satisfied.
+
+| Metric | Expected Result |
+|---|---|
+| Duplicate confirmed trainer bookings | 0 |
+| Conflicting confirmed member bookings | 0 |
+| Negative available PT session balances | 0 |
+| Duplicate session reservations | 0 |
+| Duplicate reservation releases | 0 |
+| Duplicate commission records | 0 |
+| Duplicate trainer reviews | 0 |
+| Historical commission discrepancies | 0 |
+
+Each experiment must verify the final committed database
+state and the application response.
+
+The implementation should compare baseline and optimized
+booking operations under equivalent conditions.
+
+Measured results should include:
+
+- Average response time.
+- P95 and P99 response times.
+- Transaction throughput.
+- Lock waiting time.
+- Deadlock occurrences.
+- Logical reads.
+- Expected booking conflicts.
+- Unexpected system failures.
+
+Expected business conflicts must be reported separately
+from technical failures.
+
+### 7.16. Related Requirements
+
+#### Functional Requirements
+
+- FR-M03-03
+- FR-M03-05
+- FR-M03-06
+- FR-M04-04
+- FR-M04-05
+- FR-M04-06
+- FR-M04-07
+- FR-M04-08
+- FR-M04-09
+- FR-M08-02
+- FR-M08-03
+- FR-M08-04
+- FR-M08-06
+- FR-M08-08
+
+#### Non-functional Requirements
+
+- NFR-CON-01
+- NFR-DATA-01
+- NFR-DATA-04
+- NFR-SEC-01
+- NFR-SEC-02
+- NFR-REL-01
+- NFR-REL-02
+- NFR-USE-02
+
+#### Related Operational Problems
+
+- OP-02 – Concurrent Trainer Booking Conflicts
+- OP-05 – Inaccurate Employee Assignment History and Commission Calculations
