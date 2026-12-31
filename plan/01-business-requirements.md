@@ -407,6 +407,7 @@ responsibilities of each user role.
 | Receive stock | - | - | - | - | B | - | - |
 | Adjust inventory | - | - | - | - | B | - | - |
 | Create retail invoices | - | - | - | B | B | - | - |
+| Cancel unpaid retail orders | - | - | - | - | B | - | - |
 | View invoices | O | - | B | B | B | G | - |
 | Initiate online payment | O | - | - | B | - | - | - |
 | Record cash payment | - | - | - | B | B | - | - |
@@ -443,6 +444,8 @@ responsibilities of each user role.
 | View hourly attendance and occupancy | - | - | - | - | B | G | - |
 | View product and package rankings | - | - | - | - | B | G | - |
 | View expiring memberships and inactive members | - | - | - | - | B | G | - |
+| Maintain commission policies | - | - | - | - | - | G | - |
+| Finalize monthly payroll | - | - | - | - | - | G | - |
 
 #### Access Control Rules
 

@@ -3154,6 +3154,15 @@ defined in section 7.9.
 
 ### 7.14. Acceptance Scenarios
 
+Each acceptance scenario must be executed independently
+using its own initial dataset unless explicitly stated otherwise.
+
+Concurrent booking scenarios must begin with an available
+training slot and valid membership balances.
+
+Previously committed test data must be isolated or reset
+before executing an independent scenario.
+
 #### Scenario 1 – Available Training Slots
 
 Trainer PT01 has an approved work shift at CN01.
@@ -3869,7 +3878,7 @@ sales records.
 
 #### 8.10.5. Inventory Settlement Rules
 
-- BR-06-31: Physical inventory deductions require full invoice settlement.
+- BR-06-31: Inventory deductions resulting from retail sales require full invoice settlement. Authorized inventory adjustments follow separate adjustment rules.
 - BR-06-32: A completed sale must decrease both physical and reserved inventory.
 - BR-06-33: Each product invoice detail may generate at most one Sale movement.
 - BR-06-34: Membership-only invoices must not generate product inventory movements.
@@ -4263,7 +4272,14 @@ Expected results:
 
 #### Scenario 4 – Concurrent Purchase of the Final Unit
 
-CN01 has one available unit of SP01.
+CN01 initially holds exactly one physical unit of SP01
+with no existing reservations.
+
+| Attribute | Initial Value |
+|---|---:|
+| QuantityOnHand | 1 |
+| ReservedQuantity | 0 |
+| AvailableQuantity | 1 |
 
 Two independent customers submit simultaneous orders.
 
@@ -4516,3 +4532,1174 @@ from unexpected technical failures.
 #### Related Operational Problem
 
 - OP-03 – Large Historical Datasets and Slow Reporting
+## 9. BP-07 – Employee Assignment and Payroll
+
+### 9.1. Process Information
+
+| Attribute | Description |
+|---|---|
+| Process ID | BP-07 |
+| Process Name | Employee Assignment and Payroll |
+| Objective | Maintain accurate employee assignment history, work schedules, salary records and trainer commissions |
+| Primary Actors | AC02 Personal Trainer, AC03 Receptionist, AC04 Sales Staff, AC05 Branch Manager, AC06 Company Management |
+| Supporting Components | Employee Management, Work Scheduling, Commission Management, Payroll Management |
+| Trigger | An employee is registered, assigned, transferred, scheduled or included in payroll processing |
+| Related Modules | M04, M08 |
+| Related Processes | BP-05, BP-08 |
+| Related Operational Problem | OP-05 – Inaccurate Employee Assignment History and Commission Calculations |
+
+### 9.2. Preconditions
+
+- Protected operations require authenticated users.
+- Each operation must follow the applicable role
+  and branch permissions.
+- Employee codes must be unique.
+- Referenced branches must exist.
+- Existing employee operations require a valid
+  employee profile.
+- Assignment periods must satisfy temporal constraints.
+- Salary and commission policies must have valid
+  effective periods.
+- Business dates and times follow Vietnam local time.
+
+Successful payroll processing additionally requires:
+
+- A valid payroll period.
+- An applicable approved base salary for each
+  included employee.
+- Verified commission records for eligible completed
+  training sessions.
+- Resolution of blocking assignment and compensation
+  discrepancies.
+
+System administrators must not access employee
+salary or commission information.
+
+### 9.3. Temporal and Status Definitions
+
+#### 9.3.1. Employee Assignment Period
+
+An employee assignment represents the period during
+which an employee belongs to a specific branch.
+
+| Attribute | Description |
+|---|---|
+| AssignmentID | Unique assignment identifier |
+| EmployeeID | Assigned employee |
+| BranchID | Assigned branch |
+| ValidFrom | Inclusive effective start time |
+| ValidTo | Exclusive effective end time |
+| RecordedAt | Time the assignment was recorded |
+| ApprovedBy | Authorized approving employee |
+
+The assignment validity condition is:
+
+`ValidFrom <= EvaluationTime AND (ValidTo IS NULL OR EvaluationTime < ValidTo)`
+
+A NULL ValidTo represents an open-ended assignment.
+
+An employee may have multiple historical assignments
+but at most one effective assignment at any instant.
+
+#### 9.3.2. Effective Period Rules
+
+- Effective start times are inclusive.
+- Effective end times are exclusive.
+- A defined end time must be later than its start time.
+- Adjacent assignment periods are allowed.
+- Overlapping assignments for the same employee
+  are prohibited.
+- Future assignments must not prematurely replace
+  current assignments.
+
+Two assignment periods overlap when both conditions hold:
+
+`Existing.ValidTo IS NULL OR New.ValidFrom < Existing.ValidTo`
+
+AND
+
+`New.ValidTo IS NULL OR Existing.ValidFrom < New.ValidTo`
+
+The same effective-date principles apply to salary
+history and applicable commission policies.
+
+#### 9.3.3. Work Shift and Leave Request Status
+
+| Status | Description |
+|---|---|
+| Pending | The request is waiting for approval. |
+| Approved | The request has been accepted. |
+| Rejected | The request has been declined. |
+| Cancelled | The pending request has been withdrawn. |
+
+Employees may directly modify their own pending
+requests only.
+
+An approved shift requires a separate change request
+for modification.
+
+#### 9.3.4. Proposed Payroll Status
+
+| Status | Description |
+|---|---|
+| Draft | Payroll has been calculated and remains available for authorized review and recalculation. |
+| Finalized | Payroll has been approved and its historical values must be preserved. |
+
+Finalized payroll must not be automatically recalculated
+using subsequent salary or commission policy changes.
+
+### 9.4. Main Flow – Employee Registration and Initial Assignment
+
+| Step | Responsible Party | Activity |
+|---|---|---|
+| 1 | Branch Manager or Company Management | Open the employee management interface. |
+| 2 | System | Verify employee management permissions. |
+| 3 | Authorized Manager | Enter the employee code, full name, phone number and position. |
+| 4 | System | Validate employee information and code uniqueness. |
+| 5 | Company Management | Select the initial branch and effective start time. |
+| 6 | Company Management | Approve the initial monthly base salary and effective date. |
+| 7 | System | Begin the employee registration transaction. |
+| 8 | System | Create the employee profile. |
+| 9 | System | Create the initial employee assignment. |
+| 10 | System | Create the initial salary history record. |
+| 11 | System | Record the responsible operators and transaction time. |
+| 12 | System | Commit all related changes together. |
+| 13 | System | Display the registered employee information. |
+
+The employee's current branch must be derived from
+the effective assignment history.
+
+The initial salary must be effective for the applicable
+payroll period.
+
+Account creation and role assignment must follow
+the authentication and authorization requirements.
+
+### 9.5. Main Flow – Employee Branch Transfer
+
+| Step | Responsible Party | Activity |
+|---|---|---|
+| 1 | Company Management | Select an existing employee. |
+| 2 | System | Retrieve the employee profile and assignment history. |
+| 3 | Company Management | Select the destination branch. |
+| 4 | Company Management | Enter the effective transfer time and transfer reason. |
+| 5 | System | Verify transfer authorization. |
+| 6 | System | Begin the employee transfer transaction. |
+| 7 | System | Protect the employee's assignment records against competing updates. |
+| 8 | System | Identify the applicable source assignment at the transfer time. |
+| 9 | System | Verify that the destination branch is different from the source branch. |
+| 10 | System | Validate existing and future assignment periods. |
+| 11 | System | Check affected work shifts, approved leave and confirmed appointments. |
+| 12 | System | End the source assignment at the effective transfer time. |
+| 13 | System | Create the destination assignment beginning at the same effective time. |
+| 14 | System | Verify that the resulting assignment periods do not overlap. |
+| 15 | System | Record the transfer reason, approver and transaction time. |
+| 16 | System | Commit both assignment changes together. |
+| 17 | System | Display the updated assignment history. |
+
+The destination assignment must preserve any valid
+scheduled future assignment boundary.
+
+Conflicting future shifts and bookings must be resolved
+before completing the transfer.
+
+The transfer must not automatically modify the
+employee's approved base salary.
+
+Historical assignments, completed training sessions
+and previously recorded commission information
+must remain unchanged.
+
+#### 9.5.1. Assignment Period Validation
+
+A transfer must use the same effective timestamp
+for the end of the previous assignment and the
+beginning of the new assignment.
+
+`PreviousAssignment.ValidTo = NewAssignment.ValidFrom`
+
+For two bounded assignment periods, an overlap
+exists when:
+
+`Existing.ValidFrom < New.ValidTo AND New.ValidFrom < Existing.ValidTo`
+
+An unspecified end time must be treated as an
+open-ended period during overlap validation.
+
+Adjacent assignment periods are permitted.
+
+A failed transfer must restore the original
+assignment history.
+
+### 9.6. Main Flow – Work Shift Registration and Approval
+
+| Step | Responsible Party | Activity |
+|---|---|---|
+| 1 | Employee | Open the personal work schedule interface. |
+| 2 | System | Verify employee identity and applicable branch assignment. |
+| 3 | Employee | Select a requested working date and time range. |
+| 4 | System | Validate the requested shift period. |
+| 5 | System | Create a Pending shift registration request. |
+| 6 | Branch Manager | Review the submitted shift request. |
+| 7 | System | Verify management authorization and branch scope. |
+| 8 | System | Begin the approval transaction. |
+| 9 | System | Revalidate assignment coverage and request status. |
+| 10 | System | Check overlapping approved shifts and approved leave. |
+| 11 | System | Check affected confirmed training appointments. |
+| 12 | Branch Manager | Confirm the approval decision. |
+| 13 | System | Create the approved work shift and update the request status. |
+| 14 | System | Record the responsible manager and decision time. |
+| 15 | System | Commit the approval transaction. |
+
+Only approved trainer shifts may provide available
+training slots through BP-05.
+
+The final approval decision must be submitted before
+the database transaction is opened for processing.
+
+The transaction must not remain open while waiting
+for a human decision.
+
+### 9.7. Alternative Flows
+
+#### AF-07-01 – Employee Profile Update
+
+1. An authorized manager selects an employee.
+2. The system verifies the applicable employee data scope.
+3. The manager updates permitted employee information.
+4. The system validates and saves the changes.
+5. The system records the responsible operator.
+
+Profile updates must not overwrite assignment history
+or historical compensation records.
+
+#### AF-07-02 – Pending Shift Request Modification
+
+1. The employee selects their own Pending request.
+2. The system verifies request ownership and status.
+3. The employee updates the requested time range.
+4. The system validates and saves the updated request.
+
+An approved request cannot be directly modified.
+
+#### AF-07-03 – Approved Shift Change
+
+1. The employee selects an approved work shift.
+2. The employee submits a proposed replacement schedule.
+3. The system creates a Pending change request.
+4. The original approved shift remains effective.
+5. The branch manager reviews the proposed change.
+6. The system checks assignment coverage, overlapping
+   shifts, approved leave and confirmed appointments.
+7. A valid approval replaces the affected schedule
+   within one transaction.
+
+A rejected request must preserve the original shift.
+
+#### AF-07-04 – Leave Request
+
+1. The employee submits a leave period and reason.
+2. The system records a Pending leave request.
+3. The authorized branch manager reviews the request.
+4. The system identifies affected shifts and appointments.
+5. Conflicting appointments must be resolved before approval.
+6. Affected work shifts must be adjusted consistently.
+7. The leave approval and related schedule changes
+   are committed together.
+
+Approved leave must not overlap active working shifts.
+
+#### AF-07-05 – Request Rejection
+
+1. The branch manager selects a Pending request.
+2. The system verifies authorization and request status.
+3. The manager submits the rejection decision.
+4. The system records the decision time and optional reason.
+5. The request becomes Rejected.
+
+Previously approved schedules remain unchanged.
+
+#### AF-07-06 – Request Withdrawal
+
+1. An employee selects their own Pending request.
+2. The system verifies ownership and current status.
+3. The request becomes Cancelled.
+4. The original request history is preserved.
+
+#### AF-07-07 – Future Employee Transfer
+
+1. Company management schedules a future branch transfer.
+2. The system validates the proposed assignment periods.
+3. Existing conflicting future commitments must be resolved.
+4. The new assignment is saved with its future effective time.
+5. The original assignment remains effective until
+   the transfer time is reached.
+
+The employee must not receive premature access
+to destination branch operations.
+
+### 9.8. Main Flow – Base Salary Adjustment
+
+| Step | Responsible Party | Activity |
+|---|---|---|
+| 1 | Company Management | Select an existing employee. |
+| 2 | System | Retrieve the employee's salary history. |
+| 3 | Company Management | Enter the new monthly salary and effective date. |
+| 4 | System | Verify salary adjustment authorization. |
+| 5 | System | Validate the salary amount and effective date. |
+| 6 | System | Begin the salary adjustment transaction. |
+| 7 | System | Protect the employee's salary history against competing changes. |
+| 8 | System | Verify that the change does not invalidate finalized payroll periods. |
+| 9 | System | End the previous applicable salary period. |
+| 10 | System | Insert the new effective salary record. |
+| 11 | System | Verify that salary periods do not overlap. |
+| 12 | System | Record the responsible approver and adjustment information. |
+| 13 | System | Commit the transaction. |
+
+The initial release permits salary changes effective
+on the first day of a calendar month.
+
+Historical salary records must remain available
+for payroll verification.
+
+### 9.9. Main Flow – Trainer Commission Processing
+
+| Step | Responsible Party | Activity |
+|---|---|---|
+| 1 | BP-05 | Initiate completion of a delivered training session. |
+| 2 | System | Retrieve and protect the corresponding booking. |
+| 3 | System | Verify the assigned trainer and booking status. |
+| 4 | System | Retrieve the original training session start time. |
+| 5 | System | Identify the effective historical trainer assignment. |
+| 6 | System | Verify that the assignment matches the training branch. |
+| 7 | System | Retrieve the applicable commission policy at the session start time. |
+| 8 | System | Verify that exactly one applicable policy exists. |
+| 9 | System | Calculate the eligible commission amount. |
+| 10 | System | Verify that no commission has already been recorded for the booking. |
+| 11 | System | Create the trainer commission record. |
+| 12 | BP-05 | Complete the booking and session balance updates. |
+| 13 | System | Commit all completion and commission changes together. |
+
+Commission processing must execute within the session
+completion transaction defined in section 7.9.3.
+
+The system must preserve the following information:
+
+- BookingID
+- TrainerID
+- AssignmentID
+- BranchID
+- CommissionPolicyID
+- SessionStartTime
+- AppliedCommissionRate
+- CommissionAmount
+- RecordedAt
+
+The assignment and commission policy must be determined
+using the original session start time.
+
+Delayed confirmation must not change the historical
+branch attribution or applicable commission rate.
+
+Cancelled appointments must not generate commission.
+
+Missing or inconsistent assignment and policy information
+must prevent successful completion until the discrepancy
+has been resolved.
+
+### 9.10. Main Flow – Monthly Payroll Processing
+
+| Step | Responsible Party | Activity |
+|---|---|---|
+| 1 | Company Management | Select the target payroll month. |
+| 2 | System | Verify payroll processing authorization. |
+| 3 | System | Retrieve employees eligible for the selected payroll period. |
+| 4 | System | Check whether payroll has already been finalized. |
+| 5 | System | Retrieve the applicable historical base salary for each employee. |
+| 6 | System | Retrieve eligible commission records for the selected period. |
+| 7 | System | Aggregate commissions by employee and branch. |
+| 8 | System | Aggregate total eligible commissions by employee. |
+| 9 | System | Calculate monthly earnings using one applicable base salary. |
+| 10 | System | Validate salary, commission and assignment consistency. |
+| 11 | System | Create or refresh Draft payroll records. |
+| 12 | Company Management | Review payroll details and discrepancies. |
+| 13 | Company Management | Submit the finalization decision. |
+| 14 | System | Begin the payroll finalization transaction. |
+| 15 | System | Revalidate the payroll status and underlying source records. |
+| 16 | System | Preserve the approved salary and commission details. |
+| 17 | System | Mark the payroll as Finalized and record the approver. |
+| 18 | System | Commit the payroll finalization transaction. |
+
+#### 9.10.1. Payroll Calculation Rules
+
+The simplified monthly earnings formula is:
+
+`MonthlyEarnings = BaseSalary + TotalEligibleCommission`
+
+The commission reporting period is:
+
+`MonthStart <= SessionStartTime AND SessionStartTime < NextMonthStart`
+
+The payroll calculation must:
+
+- Retrieve exactly one applicable base salary per employee.
+- Aggregate eligible commission records before combining
+  them with salary information.
+- Include employees without commission records.
+- Treat missing eligible commission totals as zero.
+- Count every eligible commission once.
+- Preserve the original commission branch attribution.
+- Prevent duplicate base salary payments after transfers.
+
+#### 9.10.2. Payroll Finalization
+
+A Draft payroll may be recalculated when verified
+source information changes.
+
+Finalization must preserve:
+
+- Employee identifier.
+- Payroll month.
+- Applied salary history reference.
+- Applied base salary.
+- Included commission references.
+- Total eligible commission.
+- Final monthly earnings.
+- Finalization time.
+- Responsible approver.
+
+A finalized payroll must remain unchanged after
+subsequent salary or commission policy changes.
+
+Late information affecting an already finalized period
+must be flagged for authorized review.
+
+The system must not silently modify finalized payroll
+or include the same commission twice.
+
+### 9.11. Exception Flows
+
+| Exception ID | Condition | System Response |
+|---|---|---|
+| EX-07-01 | Employee code already exists. | Reject duplicate registration. |
+| EX-07-02 | Employee does not exist. | Reject the invalid selection. |
+| EX-07-03 | Destination branch does not exist. | Reject the transfer. |
+| EX-07-04 | Source and destination branches are identical. | Reject the unnecessary transfer. |
+| EX-07-05 | Assignment end time is not later than its start time. | Reject the invalid period. |
+| EX-07-06 | Assignment periods overlap. | Reject the conflicting assignment. |
+| EX-07-07 | No valid source assignment exists. | Prevent transfer and request investigation. |
+| EX-07-08 | Future work shifts conflict with a transfer. | Require schedule resolution. |
+| EX-07-09 | Confirmed appointments conflict with a transfer. | Require appointment resolution. |
+| EX-07-10 | Concurrent transfer requests target the same employee. | Revalidate protected assignment history before accepting changes. |
+| EX-07-11 | Approved work shifts overlap. | Reject the conflicting shift. |
+| EX-07-12 | A shift conflicts with approved leave. | Reject the invalid shift. |
+| EX-07-13 | Leave conflicts with a confirmed appointment. | Require appointment resolution before approval. |
+| EX-07-14 | An employee directly modifies an approved shift. | Require a new change request. |
+| EX-07-15 | A manager accesses another branch's restricted records. | Deny access. |
+| EX-07-16 | Salary adjustment date is invalid. | Reject the adjustment. |
+| EX-07-17 | Salary periods overlap. | Reject the conflicting salary record. |
+| EX-07-18 | An applicable base salary is missing. | Prevent payroll finalization. |
+| EX-07-19 | A completed session has no applicable assignment. | Flag the discrepancy and prevent commission processing. |
+| EX-07-20 | Multiple assignments match the same session. | Prevent ambiguous commission attribution. |
+| EX-07-21 | The commission policy is missing or ambiguous. | Prevent completion settlement and request investigation. |
+| EX-07-22 | The training branch differs from the valid assignment. | Reject inconsistent commission processing. |
+| EX-07-23 | Commission has already been recorded for the booking. | Preserve the original committed result. |
+| EX-07-24 | A cancelled appointment is submitted for commission. | Reject commission generation. |
+| EX-07-25 | A finalized payroll is submitted for recalculation. | Preserve the finalized payroll. |
+| EX-07-26 | A duplicate employee payroll is submitted for the same month. | Prevent duplicate payroll creation. |
+| EX-07-27 | An unauthorized user requests payroll information. | Deny access. |
+| EX-07-28 | Payroll sources change during finalization. | Abort finalization and refresh the draft. |
+| EX-07-29 | A database operation fails. | Roll back all uncommitted related changes. |
+| EX-07-30 | Late completion information affects a finalized period. | Flag the case for authorized review. |
+
+### 9.12. Business Rules
+
+#### 9.12.1. Employee and Assignment Rules
+
+- BR-07-01: Every employee must have a unique employee code.
+- BR-07-02: Every assignment must reference an existing employee.
+- BR-07-03: Every assignment must reference an existing branch.
+- BR-07-04: An employee may have multiple historical assignments.
+- BR-07-05: An employee may have at most one effective branch assignment at any time.
+- BR-07-06: Employee assignment periods must not overlap.
+- BR-07-07: Assignment start times are inclusive.
+- BR-07-08: Assignment end times are exclusive.
+- BR-07-09: A NULL assignment end time represents an open-ended assignment.
+- BR-07-10: Employee transfers require company management authorization.
+- BR-07-11: Transfers must preserve historical assignment records.
+- BR-07-12: Transfers must resolve conflicting future schedules and appointments.
+- BR-07-13: Transfers must not duplicate employee profiles.
+- BR-07-14: A transfer must not automatically change the employee's salary.
+
+#### 9.12.2. Work Shift and Leave Rules
+
+- BR-07-15: Employees may submit their own shift registration requests.
+- BR-07-16: Employees may directly modify their own Pending requests only.
+- BR-07-17: Approved shifts require a new change request.
+- BR-07-18: Branch managers may approve requests within their authorized branch.
+- BR-07-19: Approved work shifts must not overlap for the same employee.
+- BR-07-20: Work shifts must be covered by valid branch assignments.
+- BR-07-21: Approved leave must not overlap active approved work shifts.
+- BR-07-22: Confirmed appointments must be resolved before conflicting leave approval.
+- BR-07-23: Rejected requests must preserve existing approved schedules.
+- BR-07-24: Only approved trainer shifts may provide bookable training slots.
+- BR-07-25: Approval decisions must preserve the responsible manager and decision time.
+
+#### 9.12.3. Salary Rules
+
+- BR-07-26: Each included employee must have one applicable base salary.
+- BR-07-27: Salary adjustments require company management approval.
+- BR-07-28: Salary changes must preserve previous salary records.
+- BR-07-29: Salary periods must not overlap for the same employee.
+- BR-07-30: Salary adjustments take effect on the first day of a calendar month.
+- BR-07-31: A branch transfer must not generate a second monthly base salary.
+- BR-07-32: Historical salary calculations must use the applicable effective salary.
+
+#### 9.12.4. Commission Rules
+
+- BR-07-33: Only completed personal training sessions generate commissions.
+- BR-07-34: Cancelled appointments generate no commission.
+- BR-07-35: Each completed booking may generate at most one commission.
+- BR-07-36: Commission processing must use the original session start time.
+- BR-07-37: The valid historical assignment determines commission attribution.
+- BR-07-38: The training branch must match the effective assignment.
+- BR-07-39: The applicable commission policy must be uniquely identifiable.
+- BR-07-40: Each commission must preserve the applied rate and calculated amount.
+- BR-07-41: Delayed completion confirmation must preserve historical attribution.
+- BR-07-42: Repeated completion requests must not duplicate commissions.
+- BR-07-43: Historical policy changes must not overwrite existing commission records.
+
+#### 9.12.5. Payroll Rules
+
+- BR-07-44: Each employee may have at most one payroll record per month.
+- BR-07-45: Monthly payroll must include one applicable base salary.
+- BR-07-46: Eligible commissions must be aggregated before combining them with salary.
+- BR-07-47: Employees without commissions must remain eligible for base salary processing.
+- BR-07-48: Every included commission must be counted exactly once.
+- BR-07-49: Finalization requires verified payroll source information.
+- BR-07-50: Finalized payroll must preserve its historical calculation values.
+- BR-07-51: Repeated payroll processing must not create duplicate payroll records.
+
+#### 9.12.6. Authorization and Consistency Rules
+
+- BR-07-52: Employees may access their own authorized compensation information.
+- BR-07-53: Branch managers may access authorized branch records only.
+- BR-07-54: Company management may review compensation across all branches.
+- BR-07-55: System administrators must not access payroll information.
+- BR-07-56: Employee transfers must be atomic.
+- BR-07-57: Salary history changes must be atomic.
+- BR-07-58: Booking completion and commission generation must be atomic.
+- BR-07-59: Payroll finalization and its calculation details must be atomic.
+- BR-07-60: Sensitive employee operations must preserve an audit history.
+
+### 9.13. Transaction Management and Concurrency Control
+
+#### 9.13.1. Transaction A – Employee Transfer
+
+The employee transfer transaction must:
+
+1. Verify transfer authorization.
+2. Protect the employee and applicable assignment history.
+3. Revalidate the effective source assignment.
+4. Validate the destination branch.
+5. Check assignment overlaps and future commitments.
+6. End the source assignment.
+7. Create the destination assignment.
+8. Validate the resulting assignment timeline.
+9. Record the transfer audit information.
+10. Commit all related changes together.
+
+A failed transfer must restore the original
+assignment history.
+
+#### 9.13.2. Transaction B – Shift and Leave Approval
+
+The approval transaction must:
+
+1. Protect the submitted request.
+2. Verify the responsible manager and branch scope.
+3. Revalidate the request status.
+4. Verify the applicable assignment period.
+5. Check overlapping shifts and approved leave.
+6. Check affected confirmed appointments.
+7. Apply the approved schedule changes.
+8. Update the request status.
+9. Record the approval decision.
+10. Commit the transaction.
+
+Approval processing must coordinate with BP-05
+to prevent conflicting appointments.
+
+#### 9.13.3. Transaction C – Salary Adjustment
+
+The salary adjustment transaction must:
+
+1. Verify company management authorization.
+2. Protect the employee's salary history.
+3. Validate the effective date and salary amount.
+4. Check existing salary periods and finalized payroll.
+5. End the previous applicable salary period.
+6. Create the new salary history record.
+7. Prevent overlapping salary periods.
+8. Record the adjustment audit information.
+9. Commit the transaction.
+
+#### 9.13.4. Transaction D – Commission Processing
+
+Commission processing belongs to the session completion
+transaction defined in BP-05.
+
+The operation must verify the applicable assignment,
+commission policy and booking status before recording
+the commission.
+
+The commission record, completed booking and updated
+PT session balance must be committed together.
+
+#### 9.13.5. Transaction E – Payroll Finalization
+
+The payroll finalization transaction must:
+
+1. Verify payroll finalization authorization.
+2. Protect the target employee payroll period.
+3. Verify that the payroll remains Draft.
+4. Revalidate salary and eligible commission sources.
+5. Verify that the reviewed calculations remain current.
+6. Preserve the applied salary and commission details.
+7. Calculate and store the final earnings.
+8. Update the payroll status to Finalized.
+9. Record the approver and finalization time.
+10. Commit all related changes together.
+
+Concurrent commission processing and payroll finalization
+must coordinate to prevent omitted or duplicated earnings.
+
+#### 9.13.6. Proposed Concurrency Controls
+
+| Business Operation | Proposed Control |
+|---|---|
+| Employee identification | Unique employee code |
+| Historical assignment lookup | Composite index on EmployeeID and ValidFrom |
+| Open-ended assignment | Unique filtered index on EmployeeID where ValidTo is NULL |
+| Assignment overlap prevention | Protected period validation |
+| Salary history lookup | Composite index on EmployeeID and salary effective dates |
+| Conflicting shift approval | Transactional overlap validation |
+| Transfer and booking conflicts | Coordinated employee and scheduling locks |
+| Duplicate commissions | Unique BookingID in TRAINER_COMMISSION |
+| Duplicate monthly payroll | Unique EmployeeID and PayrollMonth |
+| Duplicate commission inclusion | Unique commission reference in payroll details |
+| Finalized payroll protection | Conditional status updates and authorization |
+| Historical data auditing | Audit records and optional system-versioned tables |
+
+A unique open-ended assignment constraint does not
+prevent every possible historical period overlap.
+
+The implementation must independently validate
+all affected effective periods.
+
+The final indexing, locking and historical storage
+strategies will be evaluated during physical database design.
+
+### 9.14. Input and Output Data
+
+#### Input Data
+
+| Attribute | Description |
+|---|---|
+| RequestID | Unique operation request identity |
+| EmployeeID | Selected employee |
+| EmployeeCode | Unique employee code |
+| FullName | Employee full name |
+| PhoneNumber | Employee contact number |
+| Position | Employee position |
+| BranchID | Applicable branch |
+| DestinationBranchID | Transfer destination |
+| EffectiveTime | Effective assignment or compensation time |
+| ShiftStartTime | Requested shift start time |
+| ShiftEndTime | Requested shift end time |
+| LeaveStartTime | Requested leave start time |
+| LeaveEndTime | Requested leave end time |
+| BaseSalary | Approved monthly base salary |
+| CommissionPolicyID | Applicable commission policy |
+| BookingID | Related personal training appointment |
+| PayrollMonth | Selected payroll period |
+| Reason | Transfer, adjustment or request reason |
+| Decision | Approval or rejection decision |
+
+The backend must determine authenticated actor identities,
+authorized data scopes and trusted processing timestamps.
+
+#### Output Data
+
+| Attribute | Description |
+|---|---|
+| EmployeeID | Registered or selected employee |
+| AssignmentID | Applicable assignment identifier |
+| CurrentBranchID | Branch derived from the effective assignment |
+| AssignmentHistory | Authorized historical assignments |
+| RequestStatus | Pending, Approved, Rejected or Cancelled |
+| SalaryHistoryID | Applicable salary record |
+| CommissionID | Generated commission identifier |
+| AppliedCommissionRate | Historical commission rate |
+| CommissionAmount | Calculated commission amount |
+| PayrollID | Monthly payroll identifier |
+| PayrollStatus | Draft or Finalized |
+| TotalCommission | Aggregated eligible commission |
+| MonthlyEarnings | Calculated monthly earnings |
+| OperationResult | Successful, rejected or failed operation |
+
+Salary and commission information must be returned
+only within the authorized compensation scope.
+
+### 9.15. Expected Data Operations
+
+| Proposed Entity | Operation | Purpose |
+|---|---|---|
+| EMPLOYEE | SELECT | Retrieve employee information |
+| EMPLOYEE | INSERT | Create employee profiles |
+| EMPLOYEE | UPDATE | Update permitted employee information |
+| BRANCH | SELECT | Validate applicable branches |
+| EMPLOYEE_ASSIGNMENT | SELECT | Retrieve current and historical assignments |
+| EMPLOYEE_ASSIGNMENT | INSERT | Create new assignment periods |
+| EMPLOYEE_ASSIGNMENT | UPDATE | End previous assignment periods |
+| SALARY_HISTORY | SELECT | Retrieve applicable base salaries |
+| SALARY_HISTORY | INSERT | Create approved salary records |
+| SALARY_HISTORY | UPDATE | End previous salary periods |
+| SHIFT_REQUEST | INSERT, UPDATE | Manage shift registration and change requests |
+| WORK_SHIFT | SELECT, INSERT, UPDATE | Maintain approved working schedules |
+| LEAVE_REQUEST | SELECT, INSERT, UPDATE | Manage employee leave |
+| PT_BOOKING | SELECT | Verify affected appointments and completed sessions |
+| COMMISSION_POLICY | SELECT, INSERT, UPDATE | Maintain effective commission policies |
+| TRAINER_COMMISSION | SELECT | Retrieve verified commission records |
+| TRAINER_COMMISSION | INSERT | Record eligible commission amounts |
+| TRAINER_REVIEW | SELECT | Retrieve authorized trainer ratings |
+| PAYROLL | SELECT, INSERT, UPDATE | Calculate and finalize monthly payroll |
+| PAYROLL_DETAIL | SELECT, INSERT, UPDATE | Preserve draft calculations and finalized earning details |
+| AUDIT_LOG | INSERT | Preserve sensitive employee operations |
+
+Finalized payroll details must be protected against
+ordinary modification.
+
+### 9.16. Postconditions
+
+#### Successful Employee Transfer
+
+- The previous assignment is preserved.
+- A new assignment exists at the destination branch.
+- Assignment periods do not overlap.
+- The employee's base salary remains unchanged unless
+  a separate salary adjustment is approved.
+
+#### Successful Schedule Approval
+
+- The request contains the final approval decision.
+- The approved schedule is consistent with assignment history.
+- No conflicting approved shift or leave exists.
+- Existing confirmed appointments remain valid.
+
+#### Successful Commission Processing
+
+- Exactly one commission exists for the completed booking.
+- The applicable historical assignment is preserved.
+- The applied commission rate and amount are recorded.
+- Repeated processing produces no additional commission.
+
+#### Successful Payroll Finalization
+
+- One finalized payroll exists per employee and month.
+- The base salary is included once.
+- All eligible commissions are included once.
+- Historical calculation details are preserved.
+
+#### Failed Operation
+
+- Previously committed employee information remains consistent.
+- No incomplete assignment or salary record remains.
+- No duplicate commission or payroll is created.
+- The responsible user receives an appropriate result.
+
+### 9.17. Process Diagrams
+
+#### 9.17.1. Employee Transfer Workflow
+
+```mermaid
+flowchart TD
+    A["AC06 selects employee, branch and time"] --> B["Protect the employee schedule"]
+    B --> C{"One valid source and no conflicts?"}
+    C -->|No| X["Roll back and explain"]
+    C -->|Yes| D["End old assignment at T"]
+    D --> E["Start new assignment at T"]
+    E --> F{"History and audit saved?"}
+    F -->|No| X
+    F -->|Yes| G["Commit both changes"]
+```
+
+T represents the effective transfer time.
+
+Both assignment changes must succeed or fail together.
+
+#### 9.17.2. Monthly Payroll Workflow
+
+```mermaid
+flowchart TD
+    A["Open employee payroll period"] --> B{"Already finalized?"}
+    B -->|Yes| C["Return saved payroll"]
+    B -->|No| D["Load salary once and sum commissions"]
+    D --> E{"Sources reconcile?"}
+    E -->|No| X["Flag for review"]
+    E -->|Yes| F["Save draft"]
+    F --> G["AC06 reviews and requests finalization"]
+    G --> H{"Unchanged and valid under lock?"}
+    H -->|No| X
+    H -->|Yes| I["Commit immutable payroll and details"]
+```
+
+Payroll review must occur outside the finalization
+database transaction.
+
+The finalization transaction must revalidate
+the approved source information.
+
+### 9.18. Acceptance Scenarios
+
+Each acceptance scenario must use an independent
+initial dataset unless explicitly stated otherwise.
+
+#### Scenario 1 – Employee Branch Transfer
+
+Employee PT01 transfers from CN01 to CN02 at
+2027-01-16 00:00.
+
+| Assignment | Employee | Branch | Valid From | Valid To |
+|---|---|---|---|---|
+| AS01 | PT01 | CN01 | 2027-01-01 00:00 | 2027-01-16 00:00 |
+| AS02 | PT01 | CN02 | 2027-01-16 00:00 | NULL |
+
+Expected assignment results:
+
+| Evaluation Time | Expected Branch |
+|---|---|
+| 2027-01-15 18:00 | CN01 |
+| 2027-01-15 23:59 | CN01 |
+| 2027-01-16 00:00 | CN02 |
+| 2027-01-16 08:00 | CN02 |
+
+Exactly one assignment must be effective at each
+tested evaluation time.
+
+#### Scenario 2 – Overlapping Assignment Prevention
+
+PT01 has an existing assignment from
+2027-01-01 until 2027-01-16.
+
+| Proposed Start | Proposed End | Expected Result |
+|---|---|---|
+| 2027-01-05 | 2027-01-10 | Rejected |
+| 2027-01-10 | 2027-01-20 | Rejected |
+| 2027-01-15 | 2027-01-17 | Rejected |
+| 2027-01-16 | 2027-01-20 | Allowed |
+| 2027-01-16 | NULL | Allowed |
+
+Each proposed assignment is tested independently.
+
+#### Scenario 3 – Failed Transfer Transaction
+
+A controlled database failure occurs after ending
+the previous assignment but before successfully
+creating the destination assignment.
+
+Expected results:
+
+- The previous assignment is restored.
+- No incomplete destination assignment remains.
+- The original schedule remains consistent.
+- A valid retry can be processed safely.
+
+#### Scenario 4 – Transfer with Conflicting Appointments
+
+PT01 has a confirmed appointment at CN01
+on 2027-01-20.
+
+Company management requests a transfer to CN02
+effective 2027-01-16.
+
+Expected results:
+
+- The conflicting future appointment is detected.
+- The transfer cannot complete until the conflict
+  has been resolved.
+- The original booking is not silently cancelled.
+
+#### Scenario 5 – Salary History
+
+PT01 receives a salary increase effective 2027-02-01.
+
+| Salary Record | Effective From | Effective To | Base Salary (VND) |
+|---|---|---|---:|
+| SH01 | 2027-01-01 | 2027-02-01 | 8,000,000 |
+| SH02 | 2027-02-01 | NULL | 10,000,000 |
+
+Expected results:
+
+- January payroll uses 8,000,000 VND.
+- February payroll uses 10,000,000 VND.
+- The salary adjustment preserves January payroll.
+- No overlapping salary period exists.
+
+#### Scenario 6 – Historical Commission Attribution
+
+Trainer PT01 transfers from CN01 to CN02 at
+2027-01-16 00:00.
+
+| Branch | Commission per Completed Session (VND) |
+|---|---:|
+| CN01 | 100,000 |
+| CN02 | 150,000 |
+
+The following appointments are recorded.
+
+| Booking | Session Start | Branch | Status | Commission (VND) |
+|---|---|---|---|---:|
+| BK01 | 2027-01-10 08:00 | CN01 | Completed | 100,000 |
+| BK02 | 2027-01-15 18:00 | CN01 | Completed | 100,000 |
+| BK03 | 2027-01-16 08:00 | CN02 | Completed | 150,000 |
+| BK04 | 2027-01-20 09:00 | CN02 | Cancelled | 0 |
+
+Expected results:
+
+| Branch | Completed Sessions | Commission (VND) |
+|---|---:|---:|
+| CN01 | 2 | 200,000 |
+| CN02 | 1 | 150,000 |
+| Total | 3 | 350,000 |
+
+Confirming BK02 on 2027-01-17 must preserve
+its original CN01 assignment and commission rate.
+
+#### Scenario 7 – Monthly Payroll Calculation
+
+PT01 has a monthly base salary of 8,000,000 VND.
+
+Eligible commissions follow Scenario 6.
+
+| Component | Amount (VND) |
+|---|---:|
+| Monthly Base Salary | 8,000,000 |
+| CN01 Commission | 200,000 |
+| CN02 Commission | 150,000 |
+| Total Commission | 350,000 |
+| Monthly Earnings | 8,350,000 |
+
+Expected results:
+
+- Exactly one monthly base salary is included.
+- Exactly three eligible commissions are included.
+- Exactly one employee payroll record exists.
+- Monthly earnings equal 8,350,000 VND.
+
+#### Scenario 8 – Duplicate Commission Processing
+
+The session completion request for BK02 is
+submitted multiple times.
+
+Expected results:
+
+- Exactly one commission record exists for BK02.
+- CN01 commission remains unchanged.
+- Total eligible commission remains unchanged.
+- Monthly earnings remain unchanged.
+
+#### Scenario 9 – Commission Policy Change
+
+CN01 updates its commission policy from 100,000 VND
+to 120,000 VND per completed session effective
+2027-02-01.
+
+Expected results:
+
+- Eligible January sessions retain the original rate.
+- Eligible February sessions use the new rate.
+- Existing commission records remain unchanged.
+- Finalized January payroll remains unchanged.
+
+#### Scenario 10 – Leave Request Conflict
+
+PT01 has a confirmed training appointment
+from 18:00 to 19:00.
+
+PT01 requests leave covering 17:00 to 20:00.
+
+Expected results:
+
+- The system detects the existing appointment.
+- Conflicting leave cannot be approved immediately.
+- The appointment must be resolved before approval.
+- Rejection preserves the existing approved shift.
+
+#### Scenario 11 – Payroll Access Control
+
+| Actor | Requested Information | Expected Result |
+|---|---|---|
+| PT01 | Own monthly earnings | Allowed |
+| PT01 | Another trainer's salary | Denied |
+| CN01 Manager | Authorized CN01 commission records | Allowed |
+| CN01 Manager | CN02 commission records | Denied |
+| Company Management | System-wide payroll | Allowed |
+| System Administrator | Employee payroll | Denied |
+
+#### Scenario 12 – Finalized Payroll Protection
+
+January payroll has been finalized.
+
+A new salary or commission policy becomes effective
+in February.
+
+Expected results:
+
+- January payroll remains unchanged.
+- Historical calculation details remain available.
+- Repeated finalization creates no duplicate payroll.
+- Subsequent policy changes affect only applicable periods.
+
+#### Scenario 13 – Trainer Performance Reporting
+
+A trainer completes three sessions.
+
+| Booking | Status | Rating |
+|---|---|---:|
+| BK01 | Completed | 5 |
+| BK02 | Completed | 3 |
+| BK03 | Completed | NULL |
+| BK04 | Cancelled | NULL |
+
+Expected results:
+
+| Metric | Expected Value |
+|---|---:|
+| Completed Sessions | 3 |
+| Cancelled Bookings | 1 |
+| Submitted Reviews | 2 |
+| Average Rating | 4.0 |
+
+Missing ratings must not be treated as zero.
+
+#### Scenario 14 – Concurrent Transfer and Booking
+
+An employee transfer and a future training appointment
+are submitted concurrently for the same trainer.
+
+The proposed appointment conflicts with the destination
+assignment period.
+
+Expected results:
+
+- The operations revalidate assignment and scheduling data.
+- Both conflicting operations cannot be committed together.
+- No confirmed booking remains at an invalid assignment.
+- The unsuccessful operation preserves previously
+  committed valid data.
+
+  ### 9.19. Historical Accuracy and Performance Validation
+
+The implementation must evaluate historical assignment
+accuracy, commission consistency and payroll performance.
+
+The following approaches will be compared.
+
+| Approach | Purpose |
+|---|---|
+| Current branch lookup | Demonstrate incorrect historical attribution |
+| Historical assignment lookup | Establish a correct reference implementation |
+| Indexed historical assignment lookup | Evaluate historical retrieval performance |
+| Stored commission aggregation | Evaluate monthly payroll reporting performance |
+
+The current-branch approach is included only to
+demonstrate the historical attribution problem.
+
+#### 9.19.1. Proposed Optimization Techniques
+
+| Technique | Expected Benefit |
+|---|---|
+| Employee and assignment date composite index | Faster historical assignment lookup |
+| Salary effective date index | Faster applicable salary retrieval |
+| Commission policy effective date index | Faster commission rate lookup |
+| Unique booking commission constraint | Prevent duplicate commissions |
+| Employee and payroll month uniqueness | Prevent duplicate monthly payroll |
+| Stored historical commission records | Reduce repeated historical calculations |
+| Employee and session time index | Improve monthly commission aggregation |
+| Transactional employee transfers | Maintain consistent assignment history |
+| Optional temporal tables | Support historical data change auditing |
+
+#### 9.19.2. Validation Criteria
+
+| Metric | Expected Result |
+|---|---|
+| Overlapping effective assignments | 0 |
+| Incorrect historical branch attributions | 0 |
+| Duplicate booking commissions | 0 |
+| Cancelled booking commissions | 0 |
+| Duplicate employee payroll records | 0 |
+| Duplicate monthly base salary payments | 0 |
+| Unauthorized payroll access | 0 |
+| Unexplained payroll discrepancies | 0 |
+| Unauthorized finalized payroll modifications | 0 |
+
+The benchmark must measure:
+
+- Query execution time.
+- CPU time.
+- Logical reads.
+- Actual execution plans.
+- Transaction throughput.
+- Lock waiting time.
+- Deadlock occurrences.
+- Index storage overhead.
+- Historical data storage overhead.
+
+Selected benchmark tables must satisfy the applicable
+minimum dataset requirements.
+
+The reference scenario must reproduce the expected
+monthly earnings of 8,350,000 VND.
+
+All optimized calculations must produce the same
+verified historical results as the correct reference
+implementation.
+
+Performance improvements must be supported by
+reproducible experimental measurements.
+
+### 9.20. Related Requirements
+
+#### Functional Requirements
+
+- FR-M04-04
+- FR-M04-05
+- FR-M04-06
+- FR-M04-07
+- FR-M04-08
+- FR-M08-01
+- FR-M08-02
+- FR-M08-03
+- FR-M08-04
+- FR-M08-05
+- FR-M08-06
+- FR-M08-07
+- FR-M08-08
+
+#### Non-functional Requirements
+
+- NFR-CON-01
+- NFR-DATA-01
+- NFR-DATA-04
+- NFR-SEC-01
+- NFR-SEC-02
+- NFR-SEC-03
+- NFR-REL-01
+- NFR-REL-02
+- NFR-USE-02
+
+#### Related Operational Problems
+
+- OP-02 – Concurrent Trainer Booking Conflicts
+- OP-05 – Inaccurate Employee Assignment History and Commission Calculations
