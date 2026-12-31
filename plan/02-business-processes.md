@@ -1436,6 +1436,41 @@ Recovery processing must:
 Refunds and post-payment adjustments remain outside
 the scope of the initial release.
 
+
+#### 5.9.5. Scheduled Loyalty Tier Recalculation
+
+The system must perform scheduled daily maintenance
+to update membership tiers even when members do not
+make additional purchases.
+
+The scheduled process must:
+
+1. Determine the current business date.
+2. Identify members whose eligible spending has changed
+   due to the rolling 12-month window.
+3. Identify historical spending that is no longer eligible.
+4. Update the eligible rolling spending balance.
+5. Recalculate the applicable membership tier.
+6. Compare the previous tier with the newly calculated tier.
+7. Record a tier history entry when an actual change occurs.
+8. Preserve the accumulated reward point balance.
+9. Record the last successfully processed business date.
+
+The maintenance process must coordinate with concurrent
+payment settlement transactions.
+
+Each member's spending balance, tier and processing
+progress must be updated atomically.
+
+Repeated execution for the same business date must not
+remove the same spending amount multiple times.
+
+Interrupted processing must support safe recovery
+and continuation.
+
+Scheduled maintenance must not generate new reward
+points or modify original invoice records.
+
 ### 5.10. Input and Output Data
 
 #### Input Data
@@ -1803,40 +1838,6 @@ Expected results:
 - NFR-SEC-03
 - NFR-REL-01
 - NFR-REL-02
-
-#### 5.9.5. Scheduled Loyalty Tier Recalculation
-
-The system must perform scheduled daily maintenance
-to update membership tiers even when members do not
-make additional purchases.
-
-The scheduled process must:
-
-1. Determine the current business date.
-2. Identify members whose eligible spending has changed
-   due to the rolling 12-month window.
-3. Identify historical spending that is no longer eligible.
-4. Update the eligible rolling spending balance.
-5. Recalculate the applicable membership tier.
-6. Compare the previous tier with the newly calculated tier.
-7. Record a tier history entry when an actual change occurs.
-8. Preserve the accumulated reward point balance.
-9. Record the last successfully processed business date.
-
-The maintenance process must coordinate with concurrent
-payment settlement transactions.
-
-Each member's spending balance, tier and processing
-progress must be updated atomically.
-
-Repeated execution for the same business date must not
-remove the same spending amount multiple times.
-
-Interrupted processing must support safe recovery
-and continuation.
-
-Scheduled maintenance must not generate new reward
-points or modify original invoice records.
 
 ## 6. BP-04 – Member Check-in and Check-out
 
@@ -2733,8 +2734,9 @@ The previous cancelled booking remains unchanged.
 
 1. The assigned trainer selects a delivered appointment.
 2. The system verifies trainer identity and authorization.
-3. The system verifies that the appointment remains Confirmed.
-4. The system begins the completion transaction.
+3. The system begins the completion transaction.
+4. The system retrieves and protects the booking,
+   then verifies that its status remains Confirmed.
 5. The system retrieves the trainer's effective assignment
    and commission policy at the session start time.
 6. The system validates the historical training branch.
@@ -3452,3 +3454,1065 @@ from technical failures.
 
 - OP-02 – Concurrent Trainer Booking Conflicts
 - OP-05 – Inaccurate Employee Assignment History and Commission Calculations
+
+## 8. BP-06 – Product Sales and Inventory Management
+
+### 8.1. Process Information
+
+| Attribute | Description |
+|---|---|
+| Process ID | BP-06 |
+| Process Name | Product Sales and Inventory Management |
+| Objective | Manage retail sales, maintain accurate branch inventory and prevent overselling |
+| Primary Actors | AC01 Member, AC04 Sales Staff, AC05 Branch Manager, AC06 Company Management |
+| Supporting Components | Product Catalog, Invoice Management, Payment Processing, Inventory Reporting |
+| Trigger | A product is created, received, adjusted, reserved, sold or released |
+| Related Modules | M05, M06 |
+| Related Processes | BP-01, BP-03, BP-08 |
+| Related Operational Problem | OP-03 – Large Historical Datasets and Slow Reporting |
+
+### 8.2. Preconditions
+
+- Protected operations require authenticated users.
+- Every operation must follow the applicable role
+  and branch permissions.
+- The selected branch must exist.
+- The selected product must exist before an inventory
+  movement can be recorded.
+- Product prices must be valid.
+- Inventory quantities must satisfy all applicable
+  business constraints.
+
+Retail order confirmation additionally requires:
+
+- An existing member.
+- An authorized invoice creator.
+- At least one valid product line.
+- Positive purchase quantities.
+- Sufficient available inventory at the issuing branch.
+
+Stock adjustments require a valid reason and an
+authorized branch manager.
+
+Payment processing must follow BP-03.
+
+### 8.3. Inventory Definitions
+
+#### 8.3.1. Inventory Quantity Definitions
+
+| Attribute | Description |
+|---|---|
+| QuantityOnHand | Physical quantity currently held at a branch |
+| ReservedQuantity | Quantity allocated to confirmed and unsettled orders |
+| AvailableQuantity | Quantity available for new orders |
+
+The available inventory is calculated using:
+
+`AvailableQuantity = QuantityOnHand - ReservedQuantity`
+
+The following conditions must always hold:
+
+- QuantityOnHand >= 0.
+- ReservedQuantity >= 0.
+- AvailableQuantity >= 0.
+- ReservedQuantity <= QuantityOnHand.
+
+#### 8.3.2. Stock Movement Types
+
+| Movement Type | On-hand Change | Reserved Change |
+|---|---:|---:|
+| Receipt | +Q | 0 |
+| Reservation | 0 | +Q |
+| Release | 0 | -Q |
+| Sale | -Q | -Q |
+| Adjustment | Positive or negative | 0 |
+
+Q represents a positive movement quantity.
+
+Every inventory movement must preserve the actual
+changes applied to both physical and reserved quantities.
+
+#### 8.3.3. Proposed Reservation States
+
+| State | Description |
+|---|---|
+| Held | Inventory is reserved for an outstanding order. |
+| Sold | The reservation has been consumed by a fully paid sale. |
+| Released | The reservation has been returned to available inventory. |
+
+Each reservation must reference its original invoice detail.
+
+A reservation may transition from Held to Sold or Released.
+
+A terminal reservation must not be processed again.
+
+### 8.4. Main Flow – Product Catalog Management
+
+| Step | Responsible Party | Activity |
+|---|---|---|
+| 1 | Company Management | Open the product management interface. |
+| 2 | System | Verify catalog management permissions. |
+| 3 | Company Management | Enter the product code, name, category and selling price. |
+| 4 | System | Validate the submitted product information. |
+| 5 | System | Verify product code uniqueness. |
+| 6 | System | Create the product catalog record. |
+| 7 | System | Record the responsible operator and creation time. |
+| 8 | System | Commit the transaction. |
+| 9 | System | Display the created product. |
+
+Product creation must not automatically increase
+physical inventory at any branch.
+
+Changes to current product prices must preserve
+historical invoice detail prices.
+
+### 8.5. Main Flow – Stock Receipt
+
+| Step | Responsible Party | Activity |
+|---|---|---|
+| 1 | Branch Manager | Open the stock receipt interface. |
+| 2 | System | Verify employee authorization and branch scope. |
+| 3 | Branch Manager | Select the received products. |
+| 4 | Branch Manager | Enter the received quantities and receipt reference. |
+| 5 | System | Validate product information and quantities. |
+| 6 | System | Begin the stock receipt transaction. |
+| 7 | System | Verify that the receipt has not already been processed. |
+| 8 | System | Create missing branch stock records when necessary. |
+| 9 | System | Increase the physical quantities of the received products. |
+| 10 | System | Record the corresponding Receipt movements. |
+| 11 | System | Record the responsible manager and transaction time. |
+| 12 | System | Commit all related changes together. |
+| 13 | System | Display the updated inventory balances. |
+
+A stock receipt must affect only the authorized
+receiving branch.
+
+Receiving stock must not modify existing reservations.
+
+Repeated submission of the same receipt must not
+increase inventory multiple times.
+
+### 8.6. Main Flow – Retail Order Confirmation
+
+| Step | Responsible Party | Activity |
+|---|---|---|
+| 1 | Member | Select products for purchase. |
+| 2 | Sales Staff or Branch Manager | Open the point-of-sale interface. |
+| 3 | System | Verify authorization and issuing branch. |
+| 4 | Sales Staff or Branch Manager | Identify the purchasing member. |
+| 5 | Sales Staff or Branch Manager | Select products and enter quantities. |
+| 6 | System | Retrieve current product information and selling prices. |
+| 7 | System | Display preliminary inventory availability. |
+| 8 | System | Calculate line amounts and applicable discounts. |
+| 9 | Sales Staff or Branch Manager | Confirm the retail order. |
+| 10 | System | Begin the order confirmation transaction. |
+| 11 | System | Verify the request identity and revalidate order information. |
+| 12 | System | Create the invoice and corresponding product invoice details. |
+| 13 | System | Revalidate and atomically reserve all requested product quantities. |
+| 14 | System | Record reservation references for each product invoice detail. |
+| 15 | System | Insert the corresponding Reservation movements. |
+| 16 | System | Commit the invoice and inventory changes together. |
+| 17 | System | Transfer payment processing to BP-03. |
+| 18 | System | Display the invoice and current payment status. |
+
+Preliminary inventory availability may change before
+order confirmation.
+
+The system must revalidate stock during the order
+confirmation transaction.
+
+If any product line cannot be reserved, the entire
+transaction must be rolled back.
+
+The system must not hold an order confirmation
+transaction open while waiting for customer payment.
+
+### 8.7. Main Flow – Inventory Settlement After Payment
+
+| Step | Responsible Party | Activity |
+|---|---|---|
+| 1 | BP-03 | Receive and verify a payment result. |
+| 2 | System | Retrieve and protect the invoice and related reservations. |
+| 3 | System | Recalculate the verified successful payment total. |
+| 4 | System | Detect the first transition to Paid. |
+| 5 | System | Retrieve the applicable product invoice details. |
+| 6 | System | Verify that each product line has a matching Held reservation. |
+| 7 | System | Decrease QuantityOnHand by the sold quantity. |
+| 8 | System | Decrease ReservedQuantity by the same quantity. |
+| 9 | System | Mark each consumed reservation as Sold. |
+| 10 | System | Insert the corresponding Sale movements. |
+| 11 | BP-03 | Complete the remaining applicable settlement effects. |
+| 12 | System | Commit the complete settlement transaction. |
+| 13 | Sales Staff or Branch Manager | Provide the purchased products to the customer. |
+
+Inventory settlement must execute within the payment
+settlement transaction defined in section 5.9.2.
+
+Inventory must be deducted exactly once per product
+invoice detail.
+
+Membership-only invoices must not generate retail
+inventory movements.
+
+Repeated payment confirmations must preserve the
+original inventory settlement result.
+
+### 8.8. Alternative Flows
+
+#### AF-06-01 – Product Price Update
+
+1. Company management selects an existing product.
+2. The system verifies catalog management permissions.
+3. Company management enters the new selling price.
+4. The system validates the new price.
+5. The current product price is updated.
+6. The change is recorded for auditing.
+
+Existing confirmed invoice details must preserve
+their original selling prices and discounts.
+
+#### AF-06-02 – Partial Payment
+
+1. A retail invoice receives a successful partial payment.
+2. BP-03 updates the collected amount.
+3. The invoice becomes PartiallyPaid.
+4. Existing product reservations remain Held.
+5. Physical inventory remains unchanged.
+6. The customer may complete the outstanding payment
+   through BP-03.
+
+No Sale movement is generated until full payment.
+
+#### AF-06-03 – Failed Payment Attempt
+
+1. A payment attempt is conclusively identified as Failed.
+2. BP-03 records the failed payment attempt.
+3. Previously successful payments remain unchanged.
+4. Existing inventory reservations remain active.
+5. The customer may initiate another valid payment attempt.
+
+A failed payment attempt alone must not cancel
+the retail order.
+
+#### AF-06-04 – Unpaid Order Cancellation
+
+1. The system receives an authorized cancellation decision.
+2. The system begins a cancellation transaction.
+3. The invoice and related reservations are protected
+   against competing settlement operations.
+4. The system confirms that no successful payment
+   has been collected.
+5. The system verifies that no unresolved payment exists.
+6. Each Held reservation is released.
+7. ReservedQuantity decreases by the released quantity.
+8. QuantityOnHand remains unchanged.
+9. Corresponding Release movements are recorded.
+10. The retail order is closed as Cancelled.
+11. The transaction is committed.
+
+Repeated cancellation must not release additional inventory.
+
+A cancelled order must not accept new payment attempts.
+
+#### AF-06-05 – Reservation Expiration
+
+1. The scheduled maintenance process identifies
+   reservations whose configured deadlines have passed.
+2. The system retrieves and protects the related invoice.
+3. The system revalidates the payment status.
+4. The system checks for unresolved payment attempts.
+5. An unpaid order without unresolved payments may expire.
+6. The system releases the applicable Held reservations.
+7. The system records Release movements.
+8. The retail order is closed as Expired.
+9. The transaction is committed.
+
+Pending, partially paid or unresolved orders must
+retain their reservations and follow the applicable
+review or reconciliation process.
+
+Reservation expiration must not release inventory
+that has already been sold.
+
+#### AF-06-06 – Inventory Adjustment
+
+1. The branch manager selects a product at the
+   authorized branch.
+2. The system displays the current inventory balances.
+3. The manager enters a signed quantity adjustment
+   and a mandatory reason.
+4. The system begins an adjustment transaction.
+5. The system verifies that the resulting physical
+   quantity is not below the reserved quantity.
+6. The system updates QuantityOnHand.
+7. An Adjustment movement is recorded.
+8. The responsible manager and adjustment time are recorded.
+9. The transaction is committed.
+
+Inventory adjustments must not directly modify
+existing customer reservations.
+
+#### AF-06-07 – Duplicate Payment Confirmation
+
+1. BP-03 receives a previously processed payment result.
+2. The system verifies the payment identity.
+3. The system identifies the existing inventory settlement.
+4. The original result is returned.
+
+No additional Sale movement or inventory deduction occurs.
+
+#### AF-06-08 – Inventory Reporting
+
+1. An authorized employee opens the inventory report.
+2. The system determines the permitted branch scope.
+3. The employee selects the product and branch filters.
+4. The system retrieves physical and reserved quantities.
+5. Available quantities are calculated.
+6. The system displays the authorized inventory results.
+
+Company management may compare inventory across branches.
+
+Branch employees may only access inventory information
+within their authorized branch.
+
+#### AF-06-09 – Inventory Reconciliation
+
+1. The system retrieves the recorded inventory movements
+   for the selected product and branch.
+2. Physical quantity changes are aggregated.
+3. Reserved quantity changes are aggregated.
+4. The calculated balances are compared with STOCK.
+5. Active reservations are independently verified.
+6. Any discrepancy is flagged for investigation.
+
+Reconciliation must not silently overwrite
+existing inventory balances.
+
+### 8.9. Exception Flows
+
+| Exception ID | Condition | System Response |
+|---|---|---|
+| EX-06-01 | Product code already exists. | Reject duplicate product creation. |
+| EX-06-02 | Product does not exist. | Reject the invalid product selection. |
+| EX-06-03 | Branch does not exist. | Reject the selected branch. |
+| EX-06-04 | Purchase quantity is zero or negative. | Reject the invalid quantity. |
+| EX-06-05 | Selling price is invalid. | Reject the submitted price. |
+| EX-06-06 | The member does not exist. | Reject retail invoice creation. |
+| EX-06-07 | The selected branch has no stock record for the product. | Reject the sale. |
+| EX-06-08 | Available inventory is insufficient. | Reject the reservation. |
+| EX-06-09 | One product line in a multi-product order lacks stock. | Roll back the entire order confirmation. |
+| EX-06-10 | Concurrent orders compete for the final available unit. | Allow exactly one successful reservation. |
+| EX-06-11 | A repeated order request has already been processed. | Return the original committed result. |
+| EX-06-12 | A repeated request contains conflicting information. | Reject the conflicting request. |
+| EX-06-13 | A payment remains unresolved. | Preserve reservations and initiate reconciliation. |
+| EX-06-14 | A partially paid order reaches its reservation deadline. | Preserve reservations and refer the order for authorized review. |
+| EX-06-15 | Cancellation is requested for a fully paid order. | Reject ordinary cancellation. |
+| EX-06-16 | A stock adjustment would reduce physical stock below reserved stock. | Reject the adjustment. |
+| EX-06-17 | A stock adjustment has no valid reason. | Reject the operation. |
+| EX-06-18 | An employee requests unauthorized branch inventory. | Deny access. |
+| EX-06-19 | A payment confirmation has already consumed the reservation. | Prevent duplicate stock deduction. |
+| EX-06-20 | A reservation has already been released. | Prevent duplicate release. |
+| EX-06-21 | A stock receipt has already been processed. | Preserve the original inventory balance. |
+| EX-06-22 | A required reservation is missing during settlement. | Abort internal settlement and initiate reconciliation. |
+| EX-06-23 | A database operation fails. | Roll back uncommitted changes. |
+| EX-06-24 | Inventory balances differ from recorded movements. | Flag the discrepancy for investigation. |
+| EX-06-25 | A payment is attempted for a cancelled or expired order. | Reject the payment initiation. |
+| EX-06-26 | A stock receipt contains a non-positive quantity. | Reject the invalid receipt. |
+
+Failed operations must not create unauthorized inventory
+movements, negative available quantities or incomplete
+sales records.
+
+### 8.10. Business Rules
+
+#### 8.10.1. Product Catalog Rules
+
+- BR-06-01: Every product must have a unique product code.
+- BR-06-02: Each product must have a valid name and category.
+- BR-06-03: Product selling prices must be valid monetary amounts.
+- BR-06-04: Only authorized company management may maintain the product catalog.
+- BR-06-05: Product price changes must preserve historical invoice prices.
+- BR-06-06: Creating a product must not automatically increase inventory.
+
+#### 8.10.2. Branch Inventory Rules
+
+- BR-06-07: Each branch maintains independent inventory balances.
+- BR-06-08: Each branch and product combination must be unique.
+- BR-06-09: Physical inventory must never become negative.
+- BR-06-10: Reserved inventory must never become negative.
+- BR-06-11: Reserved inventory must not exceed physical inventory.
+- BR-06-12: Available inventory equals physical inventory minus reserved inventory.
+- BR-06-13: A retail sale must use inventory from the issuing branch.
+- BR-06-14: Inventory operations must not modify unrelated branch balances.
+
+#### 8.10.3. Stock Receipt and Adjustment Rules
+
+- BR-06-15: Stock receipt quantities must be positive.
+- BR-06-16: Stock receipts must increase physical inventory.
+- BR-06-17: Every receipt must preserve its business reference.
+- BR-06-18: Repeated receipts must not increase inventory multiple times.
+- BR-06-19: Inventory adjustments require authorized management permission.
+- BR-06-20: Every adjustment must include a valid reason.
+- BR-06-21: Adjustments must preserve existing reservations.
+
+#### 8.10.4. Stock Reservation Rules
+
+- BR-06-22: Every requested purchase quantity must be positive.
+- BR-06-23: Every product reservation must reference an invoice detail.
+- BR-06-24: Reservations must not exceed available inventory.
+- BR-06-25: Reservations must decrease available inventory.
+- BR-06-26: Reservations must not directly decrease physical inventory.
+- BR-06-27: All product lines in an order must be reserved atomically.
+- BR-06-28: An unsuccessful reservation must preserve existing balances.
+- BR-06-29: Concurrent reservations must not cause overselling.
+- BR-06-30: Repeated order requests must not create duplicate reservations.
+
+#### 8.10.5. Inventory Settlement Rules
+
+- BR-06-31: Physical inventory deductions require full invoice settlement.
+- BR-06-32: A completed sale must decrease both physical and reserved inventory.
+- BR-06-33: Each product invoice detail may generate at most one Sale movement.
+- BR-06-34: Membership-only invoices must not generate product inventory movements.
+- BR-06-35: Partial payments must preserve applicable reservations.
+- BR-06-36: Failed payment attempts must not automatically release reservations.
+- BR-06-37: Unresolved payments must preserve inventory reservations.
+- BR-06-38: Only valid unpaid cancellations or expirations may release reservations.
+- BR-06-39: Released reservations must not be consumed by subsequent sales.
+- BR-06-40: Sold reservations must not be released again.
+
+#### 8.10.6. Inventory Audit Rules
+
+- BR-06-41: Every inventory movement must have a unique identifier.
+- BR-06-42: Every movement must reference its product and branch.
+- BR-06-43: Every movement must record its quantity changes.
+- BR-06-44: Every movement must record its transaction time.
+- BR-06-45: Every movement must identify its operator or system process.
+- BR-06-46: Historical inventory movements must be preserved.
+- BR-06-47: Corrections must be recorded through traceable adjustment movements.
+- BR-06-48: Inventory balances must reconcile with recorded movements and active reservations.
+
+#### 8.10.7. Transaction and Authorization Rules
+
+- BR-06-49: Inventory balance changes and corresponding ledger entries must be atomic.
+- BR-06-50: Failed transactions must preserve previously committed inventory balances.
+- BR-06-51: Duplicate operations must preserve original committed effects.
+- BR-06-52: Branch-level inventory access must follow employee authorization.
+- BR-06-53: Members must not access internal inventory quantities.
+- BR-06-54: Reservation release and payment settlement must not consume the same reservation.
+- BR-06-55: Cancelled and expired retail orders must reject new payment attempts.
+
+### 8.11. Transaction Management and Concurrency Control
+
+#### 8.11.1. Transaction A – Stock Receipt
+
+The stock receipt transaction must:
+
+1. Verify manager authorization and branch scope.
+2. Validate the receipt reference and received quantities.
+3. Prevent duplicate receipt processing.
+4. Retrieve or create the required branch stock records.
+5. Increase physical inventory quantities.
+6. Insert the corresponding Receipt movements.
+7. Commit all related changes together.
+
+#### 8.11.2. Transaction B – Retail Order Confirmation
+
+The order confirmation transaction must:
+
+1. Verify request identity and authorization.
+2. Validate the member, branch and requested products.
+3. Consolidate requested quantities for repeated product selections.
+4. Retrieve trusted selling prices and applicable discounts.
+5. Create the invoice and invoice details.
+6. Reserve inventory using conditional updates.
+7. Verify successful reservation for every product line.
+8. Create the corresponding reservation records.
+9. Insert Reservation movements.
+10. Preserve the committed request result.
+11. Commit the transaction.
+
+Failure to reserve any product must roll back all
+uncommitted invoice and inventory changes.
+
+#### 8.11.3. Transaction C – Inventory Settlement
+
+Inventory settlement forms part of Transaction B
+in BP-03 Payment Settlement.
+
+The settlement operation must:
+
+1. Protect the invoice against competing updates.
+2. Verify the first transition to Paid.
+3. Retrieve the original product reservations.
+4. Verify the reservation state and quantity.
+5. Deduct physical and reserved quantities.
+6. Transition each reservation from Held to Sold.
+7. Insert the corresponding Sale movements.
+8. Commit together with the payment settlement effects.
+
+A local database failure must follow the recovery
+and reconciliation rules defined in BP-03.
+
+#### 8.11.4. Transaction D – Reservation Release
+
+The release transaction must:
+
+1. Protect the invoice and related reservations.
+2. Verify cancellation or expiration eligibility.
+3. Confirm that no successful payment has been collected.
+4. Confirm that no payment remains unresolved.
+5. Verify that the reservations remain Held.
+6. Decrease the corresponding reserved quantities.
+7. Transition each reservation from Held to Released.
+8. Record Release movements.
+9. Close the retail order.
+10. Commit all related changes together.
+
+Payment initiation, settlement and reservation release
+must coordinate through the same invoice protection rules.
+
+#### 8.11.5. Transaction E – Inventory Adjustment
+
+The adjustment transaction must:
+
+1. Verify manager authorization.
+2. Validate the adjustment quantity and reason.
+3. Retrieve and protect the current stock record.
+4. Calculate the resulting physical inventory.
+5. Verify that the resulting balance covers all reservations.
+6. Apply the inventory adjustment.
+7. Record the corresponding Adjustment movement.
+8. Commit the transaction.
+
+#### 8.11.6. Proposed Concurrency Controls
+
+| Business Operation | Proposed Control |
+|---|---|
+| Branch inventory uniqueness | Composite primary key on BranchID and ProductID |
+| Stock reservation | Atomic conditional update |
+| Multi-product order | Database transaction |
+| Duplicate order request | Request identity and payload validation |
+| Duplicate stock receipt | Unique receipt reference within the authorized scope |
+| Duplicate sale deduction | Unique InvoiceDetailID for Sale movements |
+| Duplicate reservation release | Conditional reservation state transition |
+| Negative inventory prevention | Check constraints |
+| Concurrent settlement and expiration | Coordinated invoice and reservation locking |
+| Inventory consistency | Atomic stock and ledger updates |
+
+Multi-product transactions should process stock records
+in a consistent order to reduce deadlock risk.
+
+The final locking and indexing strategies will be
+evaluated during physical database design.
+
+#### 8.11.7. Inventory Reconciliation
+
+The system must support independent recalculation
+of inventory balances using stock movements.
+
+When the complete movement history starts from zero:
+
+`ExpectedQuantityOnHand = SUM(OnHandChange)`
+
+`ExpectedReservedQuantity = SUM(ReservedChange)`
+
+`ExpectedAvailableQuantity = ExpectedQuantityOnHand - ExpectedReservedQuantity`
+
+When reconciliation begins from a verified opening
+balance, the opening balance must be included.
+
+The calculated reserved balance must also match
+the total quantity of active Held reservations.
+
+Any discrepancy must be recorded and investigated.
+
+### 8.12. Input and Output Data
+
+#### Input Data
+
+| Attribute | Description |
+|---|---|
+| RequestID | Unique request identity |
+| ProductID | Selected product identifier |
+| ProductCode | Unique catalog product code |
+| ProductName | Product display name |
+| Category | Product classification |
+| BranchID | Authorized inventory branch |
+| MemberID | Purchasing member |
+| InvoiceID | Related retail invoice |
+| InvoiceDetailID | Related product invoice detail |
+| Quantity | Requested product quantity |
+| ReceiptReference | Stock receipt business reference |
+| AdjustmentQuantity | Signed physical inventory adjustment |
+| AdjustmentReason | Mandatory adjustment explanation |
+| OperatorID | Responsible authenticated employee |
+| ReservedUntil | Configured reservation deadline when applicable |
+
+The backend must determine trusted selling prices,
+discounts, employee identities, branch scopes and
+business timestamps.
+
+#### Output Data
+
+| Attribute | Description |
+|---|---|
+| ProductID | Created or selected product |
+| InvoiceID | Retail invoice identifier |
+| InvoiceTotal | Final invoice amount |
+| InvoiceStatus | Unpaid, PartiallyPaid or Paid |
+| OrderStatus | Open, Completed, Cancelled or Expired |
+| ReservationID | Stock reservation identifier |
+| ReservationStatus | Held, Sold or Released |
+| QuantityOnHand | Updated physical inventory |
+| ReservedQuantity | Updated reserved quantity |
+| AvailableQuantity | Remaining available quantity |
+| MovementID | Recorded inventory movement |
+| OperationResult | Successful, rejected or failed operation |
+| ReasonCode | Business or technical result code |
+
+Inventory quantities must only be returned to
+authorized employees and management.
+
+### 8.13. Expected Data Operations
+
+| Proposed Entity | Operation | Purpose |
+|---|---|---|
+| MEMBER | SELECT | Identify the purchasing member |
+| EMPLOYEE | SELECT | Verify the responsible employee |
+| BRANCH | SELECT | Verify the issuing or receiving branch |
+| PRODUCT | SELECT | Retrieve product information and prices |
+| PRODUCT | INSERT | Create catalog products |
+| PRODUCT | UPDATE | Update authorized catalog information |
+| STOCK | SELECT | Retrieve current inventory balances |
+| STOCK | INSERT | Initialize branch stock records |
+| STOCK | UPDATE | Receive, reserve, release, sell or adjust inventory |
+| STOCK_RECEIPT | INSERT | Record stock receipt information |
+| STOCK_RECEIPT_DETAIL | INSERT | Record individual received product lines |
+| STOCK_ADJUSTMENT | INSERT | Record justified inventory adjustments |
+| STOCK_RESERVATION | SELECT | Verify existing reservations |
+| STOCK_RESERVATION | INSERT | Create product reservations |
+| STOCK_RESERVATION | UPDATE | Consume or release reservations |
+| STOCK_LEDGER | INSERT | Record inventory movements |
+| STOCK_LEDGER | SELECT | Support historical reconciliation |
+| INVOICE | INSERT | Create retail invoices |
+| INVOICE | SELECT | Verify order and payment information |
+| INVOICE | UPDATE | Maintain applicable retail order information |
+| INVOICE_DETAIL | INSERT | Preserve product quantities and selling prices |
+| PAYMENT | SELECT | Verify applicable payment outcomes through BP-03 |
+| INVENTORY_REQUEST | SELECT, INSERT | Prevent duplicate request effects |
+| AUDIT_LOG | INSERT | Record authorized inventory operations |
+
+Payment status updates and loyalty processing remain
+the responsibility of BP-03.
+
+The proposed entities will be finalized during
+conceptual and logical database design.
+
+### 8.14. Postconditions
+
+#### Successful Stock Receipt
+
+- Physical inventory increases by the received quantity.
+- Existing customer reservations remain unchanged.
+- Corresponding Receipt movements exist.
+
+#### Successful Order Confirmation
+
+- One retail invoice exists.
+- All invoice details preserve their confirmed selling prices.
+- Every product quantity has been reserved.
+- Physical inventory remains unchanged.
+- Available inventory reflects the new reservations.
+
+#### Successful Sale
+
+- The invoice is fully paid.
+- Physical and reserved quantities decrease correctly.
+- All applicable reservations are marked Sold.
+- Exactly one Sale movement exists per sold product line.
+- Applicable payment and loyalty effects are completed once.
+
+#### Successful Reservation Release
+
+- The applicable reservations are marked Released.
+- Reserved inventory decreases.
+- Physical inventory remains unchanged.
+- Available inventory increases.
+- The original order and movement history are preserved.
+
+#### Failed Operation
+
+- Existing valid inventory balances remain consistent.
+- No incomplete order or unauthorized movement remains.
+- No negative inventory is created.
+- The requesting user receives an appropriate response.
+
+### 8.15. Process Diagrams
+
+#### 8.15.1. Retail Order Confirmation Workflow
+
+```mermaid
+flowchart TD
+    A["Check branch, member and product lines"] --> B{"Valid new request?"}
+    B -->|No| C["Return saved result or reject"]
+    B -->|Yes| D["Create invoice and try to reserve all lines"]
+    D --> E{"Every line reserved?"}
+    E -->|No| F["Roll back the entire order"]
+    E -->|Yes| G["Record reservation movements"]
+    G --> H["Commit before starting BP-03"]
+```
+
+The order confirmation transaction must reserve
+every requested product successfully.
+
+#### 8.15.2. Inventory Settlement and Release Workflow
+
+```mermaid
+flowchart TD
+    A["Lock invoice and recheck active holds"] --> B{"Verified payment state?"}
+    B -->|Fully paid| C["Sell held units once in BP-03"]
+    B -->|Partial or unresolved| D["Keep holds and follow up"]
+    B -->|Unpaid and resolved| E{"Valid cancellation or expiry?"}
+    E -->|Yes| F["Release held units and close order"]
+    E -->|No| G["Keep holds"]
+    C --> H["Commit balances, line states and ledger"]
+    F --> H
+```
+
+Settlement and reservation release must be mutually
+exclusive for the same reservation.
+
+Database failures must follow the corresponding
+transaction rollback and reconciliation procedures.
+
+### 8.16. Acceptance Scenarios
+
+Each acceptance scenario must use an independent
+initial dataset unless explicitly stated otherwise.
+
+#### Scenario 1 – Independent Branch Inventory
+
+Product SP01 is available at two branches.
+
+| Branch | On Hand | Reserved | Available |
+|---|---:|---:|---:|
+| CN01 | 5 | 2 | 3 |
+| CN02 | 8 | 0 | 8 |
+| Total | 13 | 2 | 11 |
+
+Expected results:
+
+- CN01 sales staff can view three available units.
+- CN02 sales staff can view eight available units.
+- Company management can view eleven available units.
+- Members cannot access internal inventory quantities.
+
+#### Scenario 2 – Stock Receipt
+
+CN01 initially holds five units of SP01.
+
+The branch manager receives ten additional units.
+
+| Event | On Hand | Reserved | Available |
+|---|---:|---:|---:|
+| Initial inventory | 5 | 0 | 5 |
+| Receipt completed | 15 | 0 | 15 |
+| Receipt repeated | 15 | 0 | 15 |
+
+Expected results:
+
+- Physical inventory increases by ten.
+- Exactly one receipt movement is recorded.
+- Repeated processing does not increase stock again.
+- Other branch inventory remains unchanged.
+
+#### Scenario 3 – Successful Retail Sale
+
+Member HV002 purchases two units of SP01 at CN01.
+
+| Attribute | Value |
+|---|---|
+| InvoiceID | HD010 |
+| ProductID | SP01 |
+| Quantity | 2 |
+| Unit Price | 120,000 VND |
+| Subtotal | 240,000 VND |
+| Discount | 40,000 VND |
+| Invoice Total | 200,000 VND |
+
+The customer pays 80,000 VND first and subsequently
+pays the remaining 120,000 VND.
+
+| Event | On Hand | Reserved | Available |
+|---|---:|---:|---:|
+| Initial inventory | 5 | 0 | 5 |
+| Order confirmed | 5 | 2 | 3 |
+| Partial payment | 5 | 2 | 3 |
+| Full payment | 3 | 0 | 3 |
+| Payment confirmation repeated | 3 | 0 | 3 |
+
+Expected results:
+
+- Exactly one invoice exists.
+- Exactly one product invoice detail exists.
+- Two successful payment records exist.
+- Exactly one Reservation movement exists.
+- Exactly one Sale movement exists.
+- Two loyalty points are awarded through BP-03.
+- No duplicate inventory deduction occurs.
+
+#### Scenario 4 – Concurrent Purchase of the Final Unit
+
+CN01 has one available unit of SP01.
+
+Two independent customers submit simultaneous orders.
+
+| Attribute | Request A | Request B |
+|---|---|---|
+| Member | HV001 | HV002 |
+| Product | SP01 | SP01 |
+| Branch | CN01 | CN01 |
+| Requested Quantity | 1 | 1 |
+
+Expected results:
+
+- Exactly one reservation succeeds.
+- The competing request receives an insufficient stock result.
+- Physical inventory remains one before settlement.
+- Reserved inventory becomes one.
+- Available inventory becomes zero.
+- No overselling occurs.
+
+The test must not assume which customer succeeds.
+
+#### Scenario 5 – Multi-product Order Failure
+
+A customer requests the following products.
+
+| Product | Requested Quantity | Available Quantity |
+|---|---:|---:|
+| SP01 | 2 | 5 |
+| SP02 | 1 | 10 |
+| SP03 | 3 | 1 |
+
+Expected results:
+
+- The order confirmation fails.
+- No confirmed retail invoice remains.
+- No product reservation remains from the failed request.
+- Existing inventory balances remain unchanged.
+- No incomplete ledger movement is committed.
+
+#### Scenario 6 – Unpaid Order Cancellation
+
+| Event | On Hand | Reserved | Available |
+|---|---:|---:|---:|
+| Initial inventory | 5 | 0 | 5 |
+| Order confirmed | 5 | 2 | 3 |
+| Order cancelled | 5 | 0 | 5 |
+| Cancellation repeated | 5 | 0 | 5 |
+
+Expected results:
+
+- The physical quantity remains unchanged.
+- Exactly one Release movement is recorded.
+- The order no longer accepts payment.
+- Repeated cancellation does not release extra stock.
+
+#### Scenario 7 – Reservation Expiration During Pending Payment
+
+A retail order reserves two products.
+
+A VNPAY payment remains Pending when the reservation
+deadline is reached.
+
+Expected results:
+
+- The reservation remains Held.
+- Physical inventory remains unchanged.
+- No Release movement is generated.
+- The unresolved payment is referred for reconciliation.
+- A verified successful settlement consumes the
+  reservation exactly once.
+
+#### Scenario 8 – Invalid Stock Adjustment
+
+A branch has five physical units and two reserved units.
+
+The manager attempts to reduce physical inventory
+to one unit.
+
+Expected results:
+
+- The adjustment is rejected.
+- QuantityOnHand remains five.
+- ReservedQuantity remains two.
+- AvailableQuantity remains three.
+- No successful Adjustment movement is recorded.
+
+#### Scenario 9 – Historical Product Price Preservation
+
+A customer purchases SP01 at 120,000 VND.
+
+Company management subsequently changes the catalog
+price to 150,000 VND.
+
+Expected results:
+
+- The original invoice detail remains at 120,000 VND.
+- New orders use the updated catalog price.
+- Historical sales amounts remain unchanged.
+
+#### Scenario 10 – Inventory Ledger Reconciliation
+
+The following inventory movements are recorded.
+
+| Movement | On-hand Change | Reserved Change |
+|---|---:|---:|
+| Receipt | +100 | 0 |
+| Reservation | 0 | +10 |
+| Sale | -10 | -10 |
+| Adjustment | -5 | 0 |
+| Reservation | 0 | +20 |
+| Sale | -20 | -20 |
+
+Expected closing balances:
+
+| Attribute | Expected Value |
+|---|---:|
+| QuantityOnHand | 65 |
+| ReservedQuantity | 0 |
+| AvailableQuantity | 65 |
+
+The recalculated balances must match the stored
+inventory balances.
+
+#### Scenario 11 – Database Failure During Inventory Update
+
+A controlled database failure occurs after updating
+STOCK but before inserting the corresponding movement.
+
+Expected results:
+
+- The stock update is rolled back.
+- No incomplete inventory movement remains.
+- The original balances are preserved.
+- A valid retry can be processed safely.
+
+#### Scenario 12 – Concurrent Settlement and Reservation Release
+
+Payment settlement and reservation expiration processing
+target the same retail order.
+
+Expected results:
+
+- Both operations revalidate the invoice and payment state.
+- A pending or partially paid order cannot release stock.
+- A verified paid order consumes its reservation once.
+- A legitimately released order cannot initiate a new payment.
+- The same reservation cannot become both Sold and Released.
+- Unexpected external payment discrepancies are referred
+  for reconciliation.
+
+### 8.17. Inventory Validation and Performance Strategy
+
+The implementation must be evaluated using synthetic
+inventory, invoice and payment datasets.
+
+Selected large benchmark tables must satisfy the
+minimum dataset requirements defined in section 6.2
+of the Business Requirements.
+
+The validation process must include:
+
+- Concurrent purchases targeting the final available unit.
+- Multi-product order reservation failures.
+- Repeated order confirmation requests.
+- Duplicate payment notifications.
+- Concurrent payment settlement and reservation release.
+- Repeated stock receipt processing.
+- Invalid inventory adjustments.
+- Inventory ledger reconciliation.
+- Cross-branch authorization verification.
+- Controlled database transaction failures.
+
+The following acceptance criteria must be satisfied.
+
+| Metric | Expected Result |
+|---|---|
+| Negative physical inventory balances | 0 |
+| Negative available inventory balances | 0 |
+| Reservations exceeding physical inventory | 0 |
+| Duplicate stock deductions | 0 |
+| Duplicate reservation releases | 0 |
+| Duplicate stock receipt effects | 0 |
+| Incomplete committed multi-product reservations | 0 |
+| Unauthorized branch inventory access | 0 |
+| Unexplained inventory reconciliation discrepancies | 0 |
+
+Concurrent tests must use independent database
+sessions or concurrent API clients.
+
+Each test must verify both the application response
+and the final committed database state.
+
+Candidate database optimization techniques include:
+
+| Technique | Purpose |
+|---|---|
+| Composite primary key | Identify inventory by branch and product |
+| Product code index | Accelerate product searches |
+| Conditional update | Prevent overselling |
+| Reservation status index | Retrieve active reservations efficiently |
+| Stock ledger composite index | Retrieve historical product movements |
+| Unique movement constraints | Prevent duplicate inventory effects |
+| Consistent resource acquisition order | Reduce deadlock risk |
+| Daily product sales summaries | Improve sales reporting performance |
+
+The implementation should compare baseline and
+optimized operations using equivalent datasets.
+
+Measured results should include execution time,
+logical reads, transaction throughput, lock waiting
+time, deadlocks and index maintenance overhead.
+
+Expected stock conflicts must be distinguished
+from unexpected technical failures.
+
+### 8.18. Related Requirements
+
+#### Functional Requirements
+
+- FR-M05-01
+- FR-M05-02
+- FR-M05-03
+- FR-M05-04
+- FR-M05-05
+- FR-M05-06
+- FR-M05-07
+- FR-M06-01
+- FR-M06-02
+- FR-M06-03
+- FR-M06-04
+- FR-M06-05
+- FR-M06-06
+- FR-M07-01
+- FR-RPT-01
+- FR-RPT-03
+
+#### Non-functional Requirements
+
+- NFR-CON-03
+- NFR-CON-04
+- NFR-DATA-01
+- NFR-DATA-02
+- NFR-DATA-05
+- NFR-SEC-01
+- NFR-SEC-02
+- NFR-REL-01
+- NFR-REL-02
+- NFR-USE-02
+
+#### Related Operational Problem
+
+- OP-03 – Large Historical Datasets and Slow Reporting
