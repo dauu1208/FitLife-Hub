@@ -106,6 +106,7 @@ consistently across all modules.
 | Associative Entity | Represents an association between entities | BRANCH_AMENITY |
 | Historical Entity | Preserves changes over time | EMPLOYEE_ASSIGNMENT |
 | Reference Entity | Represents reusable business classifications or rules | TIER_RULE |
+| Dependent Entity | Represents information whose identity depends on another entity | BRANCH_HOURS |
 
 An entity may satisfy more than one classification
 depending on its business responsibilities.
@@ -1632,3 +1633,1143 @@ Expected results:
 - The account association remains unchanged.
 - Updated contact information follows the applicable
   verification and duplicate detection policies.
+
+## 5. M03 – Membership Management
+
+### 5.1. Module Overview
+
+The Membership Management module manages service
+packages, membership purchases, branch eligibility,
+renewals, suspensions and personal training benefits.
+
+A service package represents a commercial offering
+available for purchase.
+
+A membership represents an individual purchase
+of a service package by a specific member for
+a defined validity period.
+
+The conceptual model supports:
+
+- Service package catalog management.
+- Package pricing and duration management.
+- Package eligibility across multiple branches.
+- Multiple simultaneous memberships per member.
+- Pending membership creation.
+- Membership activation after full payment.
+- Future membership scheduling.
+- Membership renewal history.
+- Membership suspension requests and approval.
+- Membership expiration.
+- Personal training session allowances.
+- Membership access verification.
+- Historical purchase information.
+
+The model must preserve membership history
+and prevent duplicate benefit allocation.
+
+Membership eligibility is evaluated using payment
+settlement, validity periods, service coverage,
+branch coverage and approved suspension intervals.
+
+### 5.2. Related Requirements
+
+#### 5.2.1. Functional Requirements
+
+| Requirement ID | Description |
+|---|---|
+| FR-M01-04 | Maintain branch services and amenities |
+| FR-M02-04 | Retrieve authorized membership information |
+| FR-M03-01 | Maintain service packages |
+| FR-M03-02 | Purchase service packages |
+| FR-M03-03 | Apply membership benefits after full payment |
+| FR-M03-04 | Renew existing memberships |
+| FR-M03-05 | Request and approve membership suspensions |
+| FR-M03-06 | Retrieve membership validity and PT session information |
+| FR-M04-01 | Verify membership eligibility |
+| FR-M04-02 | Record visits using qualifying memberships |
+| FR-M04-05 | Reserve eligible PT sessions |
+| FR-M04-06 | Release reserved sessions after cancellation |
+| FR-M04-07 | Consume completed PT sessions |
+| FR-M05-01 | Generate membership invoices |
+| FR-M05-02 | Preserve transaction prices and discounts |
+| FR-M05-06 | Apply full payment settlement effects |
+| FR-RPT-03 | Generate package sales rankings |
+| FR-RPT-04 | Identify expiring memberships and inactive members |
+
+#### 5.2.2. Non-functional Requirements
+
+| Requirement ID | Description |
+|---|---|
+| NFR-PERF-01 | Complete membership access verification in less than 50 milliseconds under the defined workload |
+| NFR-SCAL-02 | Support peak-hour access verification workloads |
+| NFR-SCAL-04 | Support large benchmark datasets |
+| NFR-CON-01 | Preserve booking consistency under concurrency |
+| NFR-CON-04 | Prevent duplicate payment settlement effects |
+| NFR-DATA-01 | Preserve entity and relationship integrity |
+| NFR-DATA-02 | Maintain accurate financial information |
+| NFR-SEC-01 | Require valid authentication |
+| NFR-SEC-02 | Enforce authorized data scopes |
+| NFR-REL-01 | Preserve transaction atomicity |
+| NFR-REL-02 | Prevent duplicate business effects |
+
+#### 5.2.3. Related Business Processes
+
+| Process ID | Relationship with Membership Management |
+|---|---|
+| BP-01 | Identify the member purchasing a package |
+| BP-02 | Manage purchases, renewals and suspensions |
+| BP-03 | Apply verified payment settlement |
+| BP-04 | Verify membership access eligibility |
+| BP-05 | Reserve and consume personal training sessions |
+| BP-08 | Generate membership and package reports |
+
+#### 5.2.4. Related Operational Problems
+
+- OP-01 – Peak-hour check-in congestion.
+- OP-02 – Concurrent personal trainer booking conflicts.
+- OP-03 – Large historical datasets and slow reporting.
+- OP-04 – Efficient loyalty and membership tier calculations.
+
+The membership model provides the business information
+required for eligibility verification, session
+management and accurate historical reporting.
+
+### 5.3. Entity Identification
+
+The Membership Management module defines four
+primary conceptual entities.
+
+#### 5.3.1. Primary Entities
+
+| Entity | Classification | Business Purpose |
+|---|---|---|
+| PACKAGE | Master Entity | Define a commercial service package |
+| PACKAGE_BRANCH | Associative Entity | Identify eligible package branches |
+| MEMBERSHIP | Transaction Entity | Represent an individual purchased membership period |
+| MEMBERSHIP_SUSPENSION | Transaction Entity | Preserve membership suspension requests and decisions |
+
+#### 5.3.2. Referenced Entities
+
+| Entity | Responsible Module | Business Purpose |
+|---|---|---|
+| SERVICE | M01 | Identify the service provided by a package |
+| BRANCH | M01 | Identify eligible service branches |
+| MEMBER | M02 | Identify the membership owner |
+| ACCOUNT | M02 | Identify the suspension requester |
+| EMPLOYEE | M08 | Identify the authorized decision maker |
+| INVOICE | M05 | Determine invoice settlement information |
+| INVOICE_DETAIL | M05 | Identify the original purchase line |
+| CHECK_IN | M04 | Identify visits authorized by a membership |
+| PT_BOOKING | M04 | Identify reserved and consumed training sessions |
+
+#### 5.3.3. Initial Design Assumptions
+
+The initial conceptual design adopts the following
+business assumptions.
+
+- Each package represents one service type.
+- A member may purchase multiple service packages.
+- A package may cover multiple branches.
+- Each package invoice line represents one membership.
+- A membership may have at most one direct renewal.
+- Existing purchased benefits are preserved when
+  commercial package terms change.
+- Combined multi-service packages may be supported
+  through an additional association in future releases.
+
+### 5.4. Entity Attributes
+
+#### 5.4.1. PACKAGE
+
+PACKAGE represents a commercial service offering
+available for purchase.
+
+**Identifier**
+
+`PackageID`
+
+| Attribute | Classification | Description | Required |
+|---|---|---|---|
+| PackageID | Identifier | Unique package identifier | Yes |
+| PackageName | Simple | Commercial package name | Yes |
+| DurationMonths | Simple | Package duration in calendar months | Yes |
+| IncludedPTSessions | Simple | Number of included PT sessions | Yes |
+| CurrentPrice | Simple | Current catalog selling price | Yes |
+| Description | Optional | Additional package information | No |
+| PackageStatus | Simple | Current commercial availability | Yes |
+
+Each package belongs to one SERVICE under the
+initial design.
+
+The initial package status definitions include:
+
+| Status | Description |
+|---|---|
+| Active | Available for new purchases |
+| Inactive | Unavailable for new purchases |
+
+An inactive package must preserve previously
+purchased membership information.
+
+Historical selling prices and discounts are
+maintained through INVOICE_DETAIL.
+
+Changing the current catalog price must not modify
+previous invoice amounts.
+
+Changes to service coverage, duration, included
+session benefits or branch coverage of an already
+sold package must preserve existing entitlements.
+
+The initial design creates a new package identifier
+for revised contractual terms and retires the previous
+offering from new sales.
+
+#### 5.4.2. PACKAGE_BRANCH
+
+PACKAGE_BRANCH represents the association between
+a service package and an eligible branch.
+
+**Composite Identifier**
+
+`(PackageID, BranchID)`
+
+| Attribute | Classification | Description | Required |
+|---|---|---|---|
+| PackageID | Identifying participant | Associated service package | Yes |
+| BranchID | Identifying participant | Eligible service branch | Yes |
+
+Each package and branch combination must be unique.
+
+A package may be configured for one or multiple
+eligible branches.
+
+A package must have at least one eligible branch
+before becoming available for purchase.
+
+Branch service availability and package branch
+coverage must be evaluated independently.
+
+Existing purchased branch coverage must remain
+traceable when the commercial catalog changes.
+
+#### 5.4.3. MEMBERSHIP
+
+MEMBERSHIP represents an individual purchased
+membership period belonging to a specific member.
+
+**Identifier**
+
+`MembershipID`
+
+| Attribute | Classification | Description | Required |
+|---|---|---|---|
+| MembershipID | Identifier | Unique membership identifier | Yes |
+| StartTime | Temporal | Inclusive membership start time | Yes |
+| ExpiryTime | Temporal | Exclusive membership expiry time | Yes |
+| CreatedAt | Temporal | Purchase registration timestamp | Yes |
+| TotalSessions | Simple | Total PT sessions granted through settlement | Yes |
+| ReservedSessions | Derived | PT sessions assigned to confirmed bookings | Yes |
+| CompletedSessions | Derived | PT sessions already delivered | Yes |
+| AvailableSessions | Derived | Remaining sessions available for reservation | Yes |
+| MembershipStatus | Derived | Effective membership status at evaluation time | Yes |
+
+Each membership must be associated with:
+
+- Exactly one MEMBER.
+- Exactly one PACKAGE.
+- Exactly one package INVOICE_DETAIL.
+
+A renewal must reference its previous membership
+through a recursive relationship.
+
+The initial purchase has no previous membership.
+
+Membership start and expiry timestamps must preserve
+the original purchased validity period.
+
+The membership owner and package must agree with
+the associated invoice and invoice detail.
+
+The membership identifier remains independent from
+the member and package identifiers.
+
+A member may purchase the same package multiple times.
+
+Membership status must be determined using:
+
+- Verified invoice settlement information.
+- Membership start time.
+- Membership expiry time.
+- Approved suspension intervals.
+- Applicable evaluation time.
+
+The initial membership status definitions include:
+
+| Status | Description |
+|---|---|
+| Pending | The associated invoice has not been fully paid |
+| Scheduled | Full payment is confirmed but the start time has not been reached |
+| Active | The paid membership is within its validity period without an applicable suspension |
+| Suspended | The membership is temporarily blocked by an approved suspension |
+| Expired | The paid membership has reached its expiry time |
+
+The PT session balance is calculated using:
+
+`AvailableSessions = TotalSessions - ReservedSessions - CompletedSessions`
+
+Pending memberships have no granted PT sessions.
+
+Memberships without personal training benefits
+have zero PT session allowances.
+
+Physical storage decisions for derived attributes
+will be evaluated during logical and physical design.
+
+#### 5.4.4. MEMBERSHIP_SUSPENSION
+
+MEMBERSHIP_SUSPENSION represents a request to
+temporarily suspend a specific membership.
+
+**Identifier**
+
+`SuspensionRequestID`
+
+| Attribute | Classification | Description | Required |
+|---|---|---|---|
+| SuspensionRequestID | Identifier | Unique suspension request identifier | Yes |
+| SuspensionStart | Temporal | Inclusive suspension start time | Yes |
+| SuspensionEnd | Temporal | Exclusive suspension end time | Yes |
+| SuspensionReason | Simple | Business reason for the request | Yes |
+| RequestedAt | Temporal | Request submission timestamp | Yes |
+| SuspensionRequestStatus | Simple | Current approval status | Yes |
+| DecisionTime | Optional temporal | Approval or rejection timestamp | Conditional |
+| DecisionNote | Optional | Additional decision information | No |
+
+Each suspension request must reference exactly
+one membership and one requesting account.
+
+A decided request must identify the authorized
+branch manager responsible for the decision.
+
+The supported request states include:
+
+| Status | Description |
+|---|---|
+| Pending | Awaiting a management decision |
+| Approved | Authorized suspension |
+| Rejected | Declined suspension request |
+
+An approved suspension affects membership access
+only during its effective interval.
+
+A pending or rejected request must not block access.
+
+A suspension does not automatically extend
+the original membership expiry time.
+
+Historical suspension requests must remain
+available for authorized review.
+
+### 5.5. Relationship Analysis
+
+#### 5.5.1. SERVICE and PACKAGE
+
+A service may be offered through multiple
+commercial packages.
+
+Each package represents exactly one service type
+under the initial design.
+
+Packages associated with the same service may
+have different prices, durations, session allowances
+and branch coverage.
+
+#### 5.5.2. PACKAGE and BRANCH
+
+A package may cover multiple branches.
+
+A branch may accept multiple service packages.
+
+The many-to-many relationship is represented
+through PACKAGE_BRANCH.
+
+Each PACKAGE_BRANCH occurrence must identify
+exactly one package and exactly one branch.
+
+#### 5.5.3. MEMBER and MEMBERSHIP
+
+A member may exist without purchasing a package.
+
+A member may own multiple current and historical
+membership periods.
+
+Each membership belongs to exactly one member.
+
+Purchasing an additional membership must preserve
+all existing membership records.
+
+#### 5.5.4. PACKAGE and MEMBERSHIP
+
+A package may be purchased by multiple members.
+
+Each membership must reference exactly one package.
+
+A member may purchase the same package repeatedly.
+
+Previously purchased memberships must preserve
+their contractual benefits when the commercial
+catalog changes.
+
+#### 5.5.5. INVOICE_DETAIL and MEMBERSHIP
+
+Each purchased membership must reference exactly
+one package invoice detail.
+
+Each invoice detail may generate at most
+one membership.
+
+A package invoice detail must generate exactly
+one corresponding membership.
+
+A retail product invoice detail must not
+generate a membership.
+
+The associated invoice determines the verified
+payment settlement state.
+
+#### 5.5.6. Recursive Membership Renewal
+
+A membership may reference a previous membership
+when created through a renewal operation.
+
+An initial purchase has no previous membership.
+
+The proposed initial design permits at most one
+direct successor for each membership period.
+
+Each renewal creates a new membership identifier,
+invoice reference and validity period.
+
+Renewal relationships must preserve the same
+membership owner and prevent recursive cycles.
+
+#### 5.5.7. MEMBERSHIP and MEMBERSHIP_SUSPENSION
+
+A membership may have multiple suspension requests
+throughout its lifetime.
+
+Each suspension request must belong to exactly
+one membership.
+
+Suspending one membership must not block
+independently eligible memberships.
+
+#### 5.5.8. Suspension Request and Approval
+
+A requesting account may submit multiple
+authorized suspension requests.
+
+Each suspension request identifies one requester.
+
+An authorized branch manager may decide multiple
+suspension requests.
+
+A pending request has no decision maker.
+
+An approved or rejected request must identify
+exactly one responsible manager.
+
+#### 5.5.9. MEMBERSHIP and PT_BOOKING
+
+A membership with personal training benefits
+may support multiple training appointments.
+
+Each successfully created PT booking must identify
+exactly one qualifying membership.
+
+Appointment confirmation reserves one session.
+
+Valid cancellation releases one reserved session.
+
+Completion converts one reserved session into
+one completed session.
+
+#### 5.5.10. MEMBERSHIP and CHECK_IN
+
+A membership may authorize multiple successful visits.
+
+Each successful visit must identify exactly
+one qualifying membership.
+
+A check-in alone must not consume a personal
+training session.
+
+### 5.6. Cardinality Analysis
+
+| Relationship ID | Entity A | Entity B | B per A | A per B |
+|---|---|---|---|---|
+| REL-M03-01 | SERVICE | PACKAGE | 0..N | 1..1 |
+| REL-M03-02 | PACKAGE | PACKAGE_BRANCH | 0..N | 1..1 |
+| REL-M03-03 | BRANCH | PACKAGE_BRANCH | 0..N | 1..1 |
+| REL-M03-04 | PACKAGE | MEMBERSHIP | 0..N | 1..1 |
+| REL-M03-05 | MEMBER | MEMBERSHIP | 0..N | 1..1 |
+| REL-M03-06 | INVOICE | INVOICE_DETAIL | 1..N | 1..1 |
+| REL-M03-07 | INVOICE_DETAIL | MEMBERSHIP | 0..1 | 1..1 |
+| REL-M03-08 | Previous MEMBERSHIP | Renewal MEMBERSHIP | 0..1 | 0..1 |
+| REL-M03-09 | MEMBERSHIP | MEMBERSHIP_SUSPENSION | 0..N | 1..1 |
+| REL-M03-10 | ACCOUNT | MEMBERSHIP_SUSPENSION | 0..N | 1..1 |
+| REL-M03-11 | EMPLOYEE | MEMBERSHIP_SUSPENSION | 0..N | 0..1 |
+| REL-M03-12 | MEMBERSHIP | PT_BOOKING | 0..N | 1..1 |
+| REL-M03-13 | MEMBERSHIP | CHECK_IN | 0..N | 1..1 |
+
+#### 5.6.1. Participation Constraints
+
+Mandatory participation applies to:
+
+- Memberships in their member relationships.
+- Memberships in their package relationships.
+- Purchased memberships in their invoice detail relationships.
+- Package branch associations in both identifying relationships.
+- Suspension requests in their membership relationships.
+- Suspension requests in their requester relationships.
+- Successful visits in their qualifying membership relationships.
+- PT bookings in their qualifying membership relationships.
+
+Optional participation applies to:
+
+- Members without purchased memberships.
+- Packages without previous purchases.
+- Memberships without suspension requests.
+- Memberships without PT appointments.
+- Memberships without recorded visits.
+- Initial purchases without previous memberships.
+
+Conditional participation applies to:
+
+- Available packages requiring eligible branches.
+- Package invoice lines requiring corresponding memberships.
+- Approved or rejected suspension requests requiring a decision maker.
+- Renewal memberships requiring a previous membership.
+- PT bookings requiring applicable training benefits.
+
+### 5.7. Business Constraints
+
+#### 5.7.1. Package Management
+
+- BC-M03-01: Each package must have a unique identifier.
+- BC-M03-02: Each package must reference an existing service.
+- BC-M03-03: Package duration must be a positive number of calendar months.
+- BC-M03-04: Included PT sessions must be a non-negative integer.
+- BC-M03-05: Package selling prices must be positive.
+- BC-M03-06: Only active commercial packages may be selected for new purchases.
+- BC-M03-07: Package price changes must preserve historical selling prices.
+- BC-M03-08: Package deactivation must preserve existing membership benefits.
+- BC-M03-09: Revised contractual terms must preserve previously purchased entitlements.
+
+#### 5.7.2. Package Branch Coverage
+
+- BC-M03-10: Each package and branch combination must be unique.
+- BC-M03-11: Each package branch association must reference existing entities.
+- BC-M03-12: An available package must cover at least one branch.
+- BC-M03-13: Package configuration must validate the applicable branch service.
+- BC-M03-14: Membership access requires the requested branch to be covered.
+- BC-M03-15: Branch service availability must be verified independently from package coverage.
+
+#### 5.7.3. Membership Purchase
+
+- BC-M03-16: Each membership must have a unique identifier.
+- BC-M03-17: Each membership must belong to exactly one member.
+- BC-M03-18: Each membership must reference exactly one package.
+- BC-M03-19: Each purchased membership must reference exactly one package invoice detail.
+- BC-M03-20: Each package invoice detail must generate exactly one membership.
+- BC-M03-21: Product invoice details must not generate memberships.
+- BC-M03-22: A member may hold multiple memberships simultaneously.
+- BC-M03-23: Purchasing an additional package must preserve existing memberships.
+- BC-M03-24: The membership owner must match the corresponding invoice owner.
+- BC-M03-25: The purchased package must match the corresponding invoice detail.
+- BC-M03-26: Membership expiry must occur after its start time.
+
+#### 5.7.4. Membership Activation
+
+- BC-M03-27: The associated invoice must be fully paid before benefits become available.
+- BC-M03-28: Partial payments must not activate any membership associated with the unsettled invoice.
+- BC-M03-29: Fully paid future memberships must remain Scheduled until their start time.
+- BC-M03-30: Membership start times are inclusive.
+- BC-M03-31: Membership expiry times are exclusive.
+- BC-M03-32: Expired memberships must not grant access.
+- BC-M03-33: Repeated payment confirmations must not duplicate membership benefits.
+- BC-M03-34: Each eligible PT allowance must be initialized at most once per purchased membership.
+
+#### 5.7.5. Membership Renewal
+
+- BC-M03-35: Each renewal must create a new membership period.
+- BC-M03-36: Renewal operations must preserve the previous membership record.
+- BC-M03-37: Each renewal must reference the previous membership.
+- BC-M03-38: Renewing an active membership must use its expiry time as the new start time.
+- BC-M03-39: Renewing an expired membership must use a newly selected valid start time.
+- BC-M03-40: Renewal must preserve historical invoice and pricing information.
+- BC-M03-41: A membership must not reference itself as its previous period.
+- BC-M03-42: Renewal relationships must not form cycles.
+- BC-M03-43: Renewal periods must belong to the same member.
+- BC-M03-44: Each membership period may have at most one direct renewal under the initial design.
+
+#### 5.7.6. Membership Suspension
+
+- BC-M03-45: Each suspension request must reference exactly one membership.
+- BC-M03-46: Suspension end time must be later than suspension start time.
+- BC-M03-47: The requested interval must fall within the membership validity period.
+- BC-M03-48: Each request must identify its authorized requester.
+- BC-M03-49: Only an authorized branch manager may approve or reject a suspension request.
+- BC-M03-50: A management decision must record the responsible manager and decision time.
+- BC-M03-51: Pending requests must not block membership access.
+- BC-M03-52: Rejected requests must not block membership access.
+- BC-M03-53: Approved suspensions must block access during the effective interval.
+- BC-M03-54: Suspension start times are inclusive and end times are exclusive.
+- BC-M03-55: Approved suspension periods for the same membership must not overlap.
+- BC-M03-56: Suspension must not automatically extend the membership expiry time.
+- BC-M03-57: Suspending one membership must preserve other eligible memberships.
+- BC-M03-58: Conflicting confirmed PT bookings must be resolved before approving an affected suspension.
+
+#### 5.7.7. Personal Training Benefits
+
+- BC-M03-59: TotalSessions must never be negative.
+- BC-M03-60: ReservedSessions must never be negative.
+- BC-M03-61: CompletedSessions must never be negative.
+- BC-M03-62: AvailableSessions must never be negative.
+- BC-M03-63: ReservedSessions plus CompletedSessions must not exceed TotalSessions.
+- BC-M03-64: Each confirmed PT booking must reserve exactly one session.
+- BC-M03-65: An authorized booking cancellation must release its reservation exactly once.
+- BC-M03-66: Completion must consume the corresponding reservation exactly once.
+- BC-M03-67: A membership must cover the entire requested PT session.
+- BC-M03-68: An approved suspension must not overlap the requested PT session.
+- BC-M03-69: Attendance recording alone must not consume PT sessions.
+
+#### 5.7.8. Eligibility and Transaction Consistency
+
+- BC-M03-70: All access eligibility conditions must be satisfied by the same membership.
+- BC-M03-71: An ineligible membership must not invalidate another eligible membership.
+- BC-M03-72: Invoice creation, invoice detail creation and pending membership creation must be atomic.
+- BC-M03-73: Membership benefit allocation must participate in the verified payment settlement transaction.
+- BC-M03-74: Duplicate purchase requests must not create duplicate committed purchase effects.
+- BC-M03-75: Competing operations must not consume the same final available PT session.
+- BC-M03-76: Failed membership operations must preserve previously committed valid information.
+- BC-M03-77: Related suspension approvals and PT bookings must remain consistent under concurrency.
+- BC-M03-78: Membership access verification must use the applicable evaluation time.
+
+#### 5.7.9. Membership Status Evaluation
+
+Membership status is evaluated using the following
+priority order.
+
+| Priority | Condition | Result |
+|---|---|---|
+| 1 | Invoice has not reached verified full settlement | Pending |
+| 2 | EvaluationTime is earlier than StartTime | Scheduled |
+| 3 | EvaluationTime is greater than or equal to ExpiryTime | Expired |
+| 4 | An approved suspension covers EvaluationTime | Suspended |
+| 5 | All preceding conditions are false | Active |
+
+For historical evaluation, payment settlement and
+suspension decisions must be evaluated using the
+information effective at the requested time.
+
+Business dates and times follow Vietnam local time.
+
+#### 5.7.10. Membership Validity
+
+The validity period is defined using:
+
+`StartTime <= EvaluationTime AND EvaluationTime < ExpiryTime`
+
+An approved suspension applies when:
+
+`SuspensionStart <= EvaluationTime AND EvaluationTime < SuspensionEnd`
+
+A membership qualifies for a requested service
+when all applicable conditions are satisfied.
+
+- The membership belongs to the requesting member.
+- The associated invoice is fully paid.
+- The membership has started.
+- The membership has not expired.
+- No approved suspension covers the requested time.
+- The package supports the requested service.
+- The package covers the requested branch.
+- The branch provides the requested service.
+
+All membership-specific conditions must be
+satisfied by one qualifying membership.
+
+#### 5.7.11. Personal Training Eligibility
+
+A personal training booking requires a membership
+that covers the entire training interval.
+
+`MembershipStart <= SessionStart AND SessionEnd <= MembershipExpiry`
+
+An approved suspension overlaps a training session
+when both conditions are true.
+
+`SuspensionStart < SessionEnd AND SessionStart < SuspensionEnd`
+
+A booking must also satisfy the applicable trainer,
+branch, availability and scheduling rules defined
+in BP-05.
+
+#### 5.7.12. PT Session Balance
+
+The available session balance is defined as:
+
+`AvailableSessions = TotalSessions - ReservedSessions - CompletedSessions`
+
+The following constraints must always hold:
+
+- TotalSessions >= 0.
+- ReservedSessions >= 0.
+- CompletedSessions >= 0.
+- AvailableSessions >= 0.
+- ReservedSessions + CompletedSessions <= TotalSessions.
+
+The implementation must preserve consistency between
+membership balances and original booking records.
+
+#### 5.7.13. Transaction Boundaries
+
+Membership purchase processing contains two
+separate transaction boundaries.
+
+**Purchase Creation Transaction**
+
+1. Validate the member and selected packages.
+2. Validate purchase terms and branch eligibility.
+3. Create the invoice.
+4. Create the corresponding invoice details.
+5. Create one pending membership per package line.
+6. Commit all related purchase records together.
+
+**Payment Settlement Transaction**
+
+1. Verify the payment outcome through BP-03.
+2. Update the applicable payment and invoice information.
+3. Determine whether the invoice first became fully paid.
+4. Apply eligible membership benefits exactly once.
+5. Initialize eligible PT session allowances.
+6. Apply other required settlement effects.
+7. Commit the related changes together.
+
+The system must not keep a database transaction
+open while waiting for an external payment response.
+
+A failed internal settlement after external payment
+confirmation must follow the payment reconciliation
+process defined in BP-03.
+
+### 5.8. Conceptual Entity-Relationship Diagrams
+
+#### 5.8.1. Package Catalog and Membership Purchase
+
+```mermaid
+erDiagram
+    SERVICE ||..o{ PACKAGE : classifies
+    PACKAGE ||--o{ PACKAGE_BRANCH : covers
+    BRANCH ||--o{ PACKAGE_BRANCH : accepts
+    PACKAGE ||..o{ MEMBERSHIP : defines
+    MEMBER ||..o{ MEMBERSHIP : owns
+    INVOICE ||..|{ INVOICE_DETAIL : contains
+    INVOICE_DETAIL ||..o| MEMBERSHIP : originates
+```
+
+The diagram represents service package classification,
+branch coverage, membership ownership and purchase
+traceability.
+
+PACKAGE_BRANCH resolves the many-to-many relationship
+between PACKAGE and BRANCH.
+
+Each purchased membership references an individual
+package invoice detail.
+
+Product invoice details do not create memberships.
+
+#### 5.8.2. Membership Lifecycle and Service Usage
+
+```mermaid
+erDiagram
+    MEMBERSHIP |o..o| MEMBERSHIP : precedes
+    MEMBERSHIP ||..o{ MEMBERSHIP_SUSPENSION : receives
+    ACCOUNT ||..o{ MEMBERSHIP_SUSPENSION : requests
+    EMPLOYEE |o..o{ MEMBERSHIP_SUSPENSION : decides
+    MEMBERSHIP ||..o{ PT_BOOKING : funds
+    MEMBERSHIP ||..o{ CHECK_IN : authorizes
+```
+
+The recursive membership relationship preserves
+the original purchase and subsequent renewal periods.
+
+Suspension requests retain their original requester,
+decision information and effective intervals.
+
+Personal training appointments and successful
+visits reference their qualifying memberships.
+
+The complete module model contains four primary
+entities, nine referenced entities and thirteen
+documented relationships.
+
+Detailed attendance and PT booking behavior
+is defined in M04.
+
+Detailed invoice and settlement behavior
+is defined in M05.
+
+### 5.9. Validation Scenarios
+
+Each scenario uses an independent initial dataset
+unless explicitly stated otherwise.
+
+All monetary amounts are expressed in VND.
+
+#### Scenario 1 – Multiple Package Purchase
+
+Member HV002 purchases the following packages.
+
+| Package | Price |
+|---|---:|
+| Gym 3 Months | 1,500,000 |
+| Yoga 3 Months | 1,200,000 |
+| Subtotal | 2,700,000 |
+| Discount | 200,000 |
+| Invoice Total | 2,500,000 |
+
+Expected new records:
+
+| Entity | New Records |
+|---|---:|
+| INVOICE | 1 |
+| INVOICE_DETAIL | 2 |
+| MEMBERSHIP | 2 |
+
+Both memberships remain Pending until the
+associated invoice is fully paid.
+
+#### Scenario 2 – Partial Payment and Failed Payment
+
+Invoice HD001 has a total value of 2,500,000.
+
+| PaymentID | Amount | Status |
+|---|---:|---|
+| P01 | 500,000 | Success |
+| P02 | 2,000,000 | Failed |
+
+Expected results:
+
+- Successful collections equal 500,000.
+- The remaining balance equals 2,000,000.
+- The invoice remains PartiallyPaid.
+- Both associated memberships remain Pending.
+- No membership benefits are granted.
+
+#### Scenario 3 – Full Payment with Different Start Dates
+
+Invoice HD001 becomes fully paid on December 30, 2026.
+
+| Membership | Start Date | Expiry Date | Expected Status |
+|---|---|---|---|
+| Gym | 2026-12-30 | 2027-03-30 | Active |
+| Yoga | 2027-01-01 | 2027-04-01 | Scheduled |
+
+Expected results:
+
+- The Gym membership becomes eligible for access.
+- The Yoga membership remains Scheduled.
+- Yoga becomes Active when its start time is reached.
+- Both original purchase records remain available.
+
+#### Scenario 4 – Repeated Purchase of the Same Package
+
+Member HV001 purchases package PK001 three times.
+
+| MembershipID | MemberID | PackageID |
+|---|---|---|
+| MS001 | HV001 | PK001 |
+| MS002 | HV001 | PK001 |
+| MS003 | HV001 | PK001 |
+
+Expected results:
+
+- Three independent membership periods exist.
+- Each membership has a unique identifier.
+- Each period references its corresponding invoice detail.
+- Historical purchases remain available.
+
+#### Scenario 5 – Active Membership Renewal
+
+An existing membership is valid from January 1,
+2027 until April 1, 2027.
+
+The member purchases a three-month renewal
+on March 20, 2027.
+
+| Attribute | Expected Value |
+|---|---|
+| PreviousMembershipID | MS001 |
+| NewMembershipID | MS002 |
+| NewStartTime | 2027-04-01 00:00 |
+| NewExpiryTime | 2027-07-01 00:00 |
+
+Expected results:
+
+- The previous membership remains unchanged.
+- The fully paid renewal is initially Scheduled.
+- The original period expires when the renewal begins.
+- No original purchase information is overwritten.
+
+#### Scenario 6 – Expired Membership Renewal
+
+A membership expired on April 1, 2027.
+
+The member purchases a new three-month renewal
+on May 15, 2027 and selects the same day
+as the new start date.
+
+Expected results:
+
+- The previous membership remains Expired.
+- The renewal starts on May 15, 2027.
+- The renewal expires on August 15, 2027.
+- No membership benefits are backdated.
+- The original membership remains traceable.
+
+#### Scenario 7 – Approved Membership Suspension
+
+A fully paid membership is valid from January 1,
+2027 until April 1, 2027.
+
+An approved suspension covers February 10, 2027
+until February 20, 2027.
+
+| Evaluation Date | Expected Status |
+|---|---|
+| 2027-02-09 | Active |
+| 2027-02-10 | Suspended |
+| 2027-02-19 | Suspended |
+| 2027-02-20 | Active |
+| 2027-04-01 | Expired |
+
+Expected results:
+
+- The membership is blocked only during the approved interval.
+- The original expiry time remains unchanged.
+- Historical suspension information remains available.
+
+#### Scenario 8 – Pending and Rejected Suspension
+
+A member submits a suspension request for
+an otherwise valid membership.
+
+Expected results:
+
+- A Pending request does not block access.
+- A Rejected request does not block access.
+- A rejected request preserves the responsible decision maker.
+- The original membership remains unchanged.
+
+#### Scenario 9 – Independent Membership Eligibility
+
+A member owns two fully paid memberships.
+
+| Membership | Status |
+|---|---|
+| Gym | Suspended |
+| Yoga | Active |
+
+Both packages cover the requested branch.
+
+Expected results:
+
+- Gym access is denied.
+- Yoga access is allowed when the branch provides Yoga.
+- The Yoga membership does not grant Gym access.
+- The Gym suspension does not affect Yoga eligibility.
+
+#### Scenario 10 – Branch Coverage Restrictions
+
+Package PK001 covers CN01 only.
+
+Both CN01 and CN02 provide Gym services.
+
+The member owns an active PK001 membership.
+
+Expected results:
+
+- Gym access at CN01 is eligible.
+- Gym access at CN02 is rejected.
+- Branch service availability alone does not grant access.
+- No unauthorized successful visit is created.
+
+#### Scenario 11 – Historical Package Price
+
+An existing member purchases a package for 1,500,000.
+
+Company management subsequently changes the
+catalog price to 1,800,000.
+
+Expected results:
+
+- The new catalog price equals 1,800,000.
+- The original invoice detail remains 1,500,000.
+- The previous membership remains unchanged.
+- Historical sales reports preserve the original price.
+
+#### Scenario 12 – Package Coverage Revision
+
+Package PK002 originally covers CN01, CN02 and CN03.
+
+Company management creates a revised offering PK006
+covering CN01 and CN02.
+
+PK002 becomes unavailable for new purchases.
+
+Expected results:
+
+- Existing PK002 memberships retain their original coverage.
+- New PK006 purchases cover CN01 and CN02 only.
+- Historical package associations remain traceable.
+- Previously purchased entitlements are preserved.
+
+#### Scenario 13 – PT Session Lifecycle
+
+A fully paid membership grants ten PT sessions.
+
+| Event | Total | Reserved | Completed | Available |
+|---|---:|---:|---:|---:|
+| Initial allowance | 10 | 0 | 0 | 10 |
+| First booking | 10 | 1 | 0 | 9 |
+| Second booking | 10 | 2 | 0 | 8 |
+| Complete first booking | 10 | 1 | 1 | 8 |
+| Cancel second booking | 10 | 0 | 1 | 9 |
+
+Expected results:
+
+- Session balances remain non-negative.
+- Completion does not deduct an additional available session.
+- Valid cancellation releases one reservation.
+- Historical bookings remain available.
+
+#### Scenario 14 – Duplicate Payment Confirmation
+
+A purchased PT package contains ten sessions.
+
+The same successful payment confirmation is received
+multiple times.
+
+Expected results:
+
+- Exactly one purchased membership exists.
+- Exactly ten PT sessions are initially granted.
+- No duplicate invoice detail exists.
+- No duplicate loyalty award is generated.
+
+#### Scenario 15 – Concurrent Final PT Session Reservation
+
+A membership contains the following session balance.
+
+| Attribute | Value |
+|---|---:|
+| TotalSessions | 10 |
+| ReservedSessions | 0 |
+| CompletedSessions | 9 |
+| AvailableSessions | 1 |
+
+Two valid requests attempt to reserve different
+training slots using the same membership concurrently.
+
+Expected results:
+
+- Exactly one reservation succeeds.
+- The competing request is rejected.
+- ReservedSessions equals one.
+- AvailableSessions equals zero.
+- The membership balance never becomes negative.
+
+#### Scenario 16 – Suspension and Booking Conflict
+
+A member has a confirmed PT booking on
+February 15, 2027 from 18:00 to 19:00.
+
+A suspension request is submitted for February 10
+until February 20, 2027.
+
+Expected results:
+
+- The affected confirmed appointment is identified.
+- Suspension approval is blocked until the conflict
+  is resolved under the applicable booking rules.
+- No PT session is lost.
+- No conflicting committed state is created.
+
+#### Scenario 17 – Membership Expiry Boundary
+
+A membership expires at April 1, 2027 00:00.
+
+| Evaluation Time | Expected Eligibility |
+|---|---|
+| 2027-03-31 23:59 | Eligible |
+| 2027-04-01 00:00 | Ineligible |
+| 2027-04-01 00:01 | Ineligible |
+
+All other eligibility conditions are satisfied.
+
+The result must follow the exclusive expiry boundary.
+
+#### Scenario 18 – Purchase Transaction Failure
+
+A database failure occurs after invoice creation
+but before all pending memberships are created.
+
+Expected results:
+
+- The incomplete purchase transaction is rolled back.
+- No partially created invoice remains.
+- No orphan invoice detail remains.
+- No incomplete membership remains.
+- Existing membership periods remain unchanged.
+
+#### Scenario 19 – Overlapping Approved Suspensions
+
+An existing approved suspension covers February 10
+until February 20, 2027.
+
+A second suspension request covers February 15
+until February 25, 2027.
+
+Expected results:
+
+- The overlapping approval is rejected.
+- The original approved suspension remains unchanged.
+- No overlapping approved intervals are committed.
+
+#### Scenario 20 – Consistent Membership Selection
+
+Member HV001 owns two active memberships.
+
+| Membership | Service | Eligible Branch |
+|---|---|---|
+| MS001 | Gym | CN01 |
+| MS002 | Yoga | CN02 |
+
+The member requests Gym access at CN02.
+
+CN02 provides Gym services.
+
+Expected results:
+
+- MS001 fails branch eligibility.
+- MS002 fails service eligibility.
+- The system must not combine benefits from different memberships.
+- Gym access is rejected.
+- No successful visit is created.
+
+The scenario validates BR-04-08 from BP-04.
