@@ -828,3 +828,807 @@ Expected results:
 
 The scenario validates BR-04-06 and BR-04-07
 from the Member Check-in and Check-out process.
+
+## 4. M02 – Member and Account Management
+
+### 4.1. Module Overview
+
+The Member and Account Management module manages
+member profiles, online accounts, account linking
+and role-based access to the FitLife Hub system.
+
+A member profile represents a customer across
+all FitLife Hub branches.
+
+An online account represents an identity that
+can authenticate and access authorized application
+functions.
+
+Member profiles and online accounts have independent
+identifiers and lifecycles.
+
+The conceptual model supports:
+
+- Online member registration.
+- Staff-assisted member enrollment.
+- Member profile management.
+- Member lookup by code or phone number.
+- Existing member account linking.
+- Authentication and account status management.
+- Role-based access control.
+- Branch-level and personal data restrictions.
+- Loyalty account initialization.
+- Registration ownership and traceability.
+
+A member may exist before creating an online account
+or purchasing a membership.
+
+Registration alone does not grant access to
+fitness services.
+
+### 4.2. Related Requirements
+
+#### 4.2.1. Functional Requirements
+
+| Requirement ID | Description |
+|---|---|
+| FR-AUTH-01 | Register an online member account |
+| FR-AUTH-02 | Authenticate users and open authorized workspaces |
+| FR-AUTH-03 | Sign out and terminate the current session |
+| FR-AUTH-04 | Manage accounts and permitted role assignments |
+| FR-AUTH-05 | Access authorized technical information |
+| FR-M02-01 | Create member profiles |
+| FR-M02-02 | Search for members by code or phone number |
+| FR-M02-03 | View and update permitted personal information |
+| FR-M02-04 | Access authorized memberships and visit history |
+| FR-M02-05 | Link an existing member profile after verification |
+| FR-M07-02 | Retrieve authorized loyalty information |
+| FR-M08-01 | Maintain employee profile information |
+
+#### 4.2.2. Non-functional Requirements
+
+| Requirement ID | Description |
+|---|---|
+| NFR-PERF-03 | Achieve member lookup API response time of 300 ms or less at P95 |
+| NFR-DATA-01 | Preserve entity integrity and uniqueness |
+| NFR-DATA-03 | Maintain accurate loyalty information |
+| NFR-SEC-01 | Require valid authenticated sessions |
+| NFR-SEC-02 | Enforce permissions and data scopes |
+| NFR-SEC-03 | Protect credentials and sensitive information |
+| NFR-REL-01 | Preserve transaction atomicity |
+| NFR-REL-02 | Prevent duplicate business effects |
+
+#### 4.2.3. Related Business Processes
+
+| Process ID | Relationship with Member and Account Management |
+|---|---|
+| BP-01 | Register members and link online accounts |
+| BP-02 | Identify members purchasing service packages |
+| BP-03 | Identify invoice owners and loyalty accounts |
+| BP-04 | Identify members requesting gym access |
+| BP-05 | Identify members and assigned trainers |
+| BP-06 | Identify purchasing members and sales employees |
+| BP-07 | Associate employees with authorized accounts |
+| BP-08 | Provide authorized member statistics and reports |
+
+#### 4.2.4. Related Operational Problems
+
+- OP-01 – Peak-hour member identification and access verification.
+- OP-04 – Efficient loyalty account and membership tier management.
+- OP-05 – Employee identity and historical branch authorization.
+
+Member identification, authentication and membership
+eligibility must remain separate business responsibilities.
+
+### 4.3. Entity Identification
+
+The module defines four primary conceptual entities
+and references three entities from related modules.
+
+#### 4.3.1. Primary Entities
+
+| Entity | Classification | Business Purpose |
+|---|---|---|
+| MEMBER | Master Entity | Represent a customer across all branches |
+| ACCOUNT | Master Entity | Represent an authenticated application identity |
+| ROLE | Reference Entity | Define an authorized application role |
+| ACCOUNT_ROLE | Associative Entity | Associate accounts with permitted roles |
+
+#### 4.3.2. Referenced Entities
+
+| Entity | Responsible Module | Business Purpose |
+|---|---|---|
+| BRANCH | M01 | Identify the original staff-assisted enrollment branch |
+| EMPLOYEE | M08 | Identify responsible employees and staff accounts |
+| LOYALTY_ACCOUNT | M07 | Maintain member loyalty information |
+
+Referenced entities are shared with their responsible
+modules and must not be duplicated.
+
+### 4.4. Entity Attributes
+
+#### 4.4.1. MEMBER
+
+MEMBER represents an individual customer within
+the FitLife Hub system.
+
+A member is identified consistently across all branches.
+
+**Identifier**
+
+`MemberID`
+
+| Attribute | Classification | Description | Required |
+|---|---|---|---|
+| MemberID | Identifier | Unique member code | Yes |
+| FullName | Simple | Member's full name | Yes |
+| Phone | Simple | Contact phone number | Yes |
+| Email | Simple | Contact email address | Yes |
+| NationalID | Simple | Synthetic national identification number | Yes |
+| Gender | Simple | Member gender | Yes |
+| DateOfBirth | Temporal | Member date of birth | Yes |
+| RegistrationDate | Temporal | Original registration timestamp | Yes |
+| RegistrationChannel | Simple | Original registration channel | Yes |
+
+Supported registration channels include:
+
+- Online
+- Desk
+
+The member identifier must remain stable when
+contact information changes.
+
+Age is derived from DateOfBirth and the applicable
+evaluation date.
+
+Member phone numbers support lookup and duplicate
+profile detection.
+
+Phone number matching alone does not authorize
+account linking.
+
+The responsible employee and registration branch
+are represented through relationships with EMPLOYEE
+and BRANCH.
+
+The online account association is represented
+through the relationship with ACCOUNT.
+
+The original registration creator must remain
+traceable through the enrollment information
+and audit records.
+
+All demonstration and benchmark data must use
+synthetic personal information.
+
+#### 4.4.2. ACCOUNT
+
+ACCOUNT represents an application identity used
+for authentication and authorized system access.
+
+**Identifier**
+
+`AccountID`
+
+| Attribute | Classification | Description | Required |
+|---|---|---|---|
+| AccountID | Identifier | Unique account identifier | Yes |
+| LoginIdentifier | Simple | Unique application login identifier | Yes |
+| PasswordHash | Protected attribute | Password verification hash | Yes |
+| AccountStatus | Simple | Current account availability | Yes |
+| CreatedAt | Temporal | Account creation timestamp | Yes |
+| LastLoginAt | Optional temporal | Most recent successful login | No |
+
+The initial release supports the following account states.
+
+| Status | Description |
+|---|---|
+| Active | The account may authenticate with valid credentials |
+| Disabled | Authentication and protected access are denied |
+
+Account identifiers must remain independent from
+member identifiers and employee identifiers.
+
+Plaintext passwords must never be stored.
+
+Password verification must use an established
+password hashing library.
+
+Disabling an account must preserve related member,
+employee, payment and historical information.
+
+An account may exist without a member profile
+when used for employee or administrative access.
+
+An active account alone does not establish
+membership eligibility.
+
+#### 4.4.3. ROLE
+
+ROLE represents a reusable application role
+with defined business responsibilities.
+
+**Identifier**
+
+`RoleID`
+
+| Attribute | Classification | Description | Required |
+|---|---|---|---|
+| RoleID | Identifier | Unique role identifier | Yes |
+| RoleCode | Simple | Unique role abbreviation | Yes |
+| RoleName | Simple | Descriptive role name | Yes |
+| Description | Optional | Additional role information | No |
+
+The initial role catalog contains:
+
+| RoleID | RoleCode | RoleName |
+|---|---|---|
+| R01 | MEM | Member |
+| R02 | PT | Personal Trainer |
+| R03 | REC | Receptionist |
+| R04 | SAL | Sales Staff |
+| R05 | BM | Branch Manager |
+| R06 | CM | Company Management |
+| R07 | ADM | System Administrator |
+
+Role permissions must follow the authorization
+matrix defined in the Business Requirements document.
+
+VNPAY is an external payment system and is excluded
+from the interactive user role catalog.
+
+#### 4.4.4. ACCOUNT_ROLE
+
+ACCOUNT_ROLE represents a current authorized
+role assignment.
+
+**Composite Identifier**
+
+`(AccountID, RoleID)`
+
+| Attribute | Classification | Description | Required |
+|---|---|---|---|
+| AccountID | Identifying participant | Associated account | Yes |
+| RoleID | Identifying participant | Assigned role | Yes |
+| AssignedAt | Temporal | Time of role assignment | Yes |
+
+An account may hold multiple permitted roles
+under the proposed initial design.
+
+Each account and role combination must be unique.
+
+A user may operate only within a currently
+assigned and authorized active role.
+
+Role assignment and revocation activities must
+be recorded in the shared audit history.
+
+Permission enforcement must follow the active role,
+requested operation and authorized data scope.
+
+### 4.5. Relationship Analysis
+
+#### 4.5.1. MEMBER and ACCOUNT
+
+A member may exist without an online account.
+
+A member may be linked to at most one online account.
+
+An account may be associated with at most one
+member profile.
+
+The relationship is optional one-to-one.
+
+Linking an account to an existing member must
+preserve the original member identifier,
+memberships, payment history and loyalty information.
+
+A linked account holding the Member role must
+resolve to exactly one corresponding member profile.
+
+#### 4.5.2. MEMBER and LOYALTY_ACCOUNT
+
+Each member must own exactly one loyalty account.
+
+Each loyalty account must belong to exactly one member.
+
+The relationship is mandatory one-to-one.
+
+A loyalty account is initialized when the member
+profile is created.
+
+Initial loyalty information includes:
+
+- Zero reward points.
+- Silver membership tier.
+- Zero initial eligible spending.
+
+Detailed loyalty attributes and calculations
+are defined in M07.
+
+#### 4.5.3. BRANCH and MEMBER
+
+A branch may register multiple members through
+staff-assisted enrollment.
+
+A member may have at most one original
+registration branch.
+
+Desk registration requires an authorized
+registration branch.
+
+Online registration does not require a
+registration branch under the proposed design.
+
+The registration branch must remain independent
+from future membership branch eligibility.
+
+#### 4.5.4. EMPLOYEE and MEMBER
+
+An authorized employee may register multiple members.
+
+A staff-assisted member registration must identify
+exactly one responsible employee.
+
+A self-service online registration does not require
+an employee registration relationship.
+
+The original responsible employee must remain
+traceable after subsequent employee transfers.
+
+#### 4.5.5. EMPLOYEE and ACCOUNT
+
+An employee may have at most one application account
+under the proposed initial design.
+
+An account may be associated with at most one
+employee profile.
+
+Employee profiles may be created before application
+accounts are provisioned.
+
+An employee operating in a branch-restricted role
+must have a valid employee association and
+applicable branch assignment.
+
+Employee branch authorization must be determined
+using the relevant employee assignment information
+defined in M08.
+
+#### 4.5.6. ACCOUNT and ROLE
+
+An account may hold multiple permitted roles.
+
+A role may be assigned to multiple accounts.
+
+The many-to-many relationship is represented
+through ACCOUNT_ROLE.
+
+Each ACCOUNT_ROLE occurrence must reference
+exactly one account and exactly one role.
+
+An authenticated user must have a valid assigned
+role before accessing a protected workspace.
+
+### 4.6. Cardinality Analysis
+
+| Relationship ID | Entity A | Entity B | B per A | A per B |
+|---|---|---|---|---|
+| REL-M02-01 | MEMBER | ACCOUNT | 0..1 | 0..1 |
+| REL-M02-02 | MEMBER | LOYALTY_ACCOUNT | 1..1 | 1..1 |
+| REL-M02-03 | BRANCH | MEMBER | 0..N | 0..1 |
+| REL-M02-04 | EMPLOYEE | MEMBER | 0..N | 0..1 |
+| REL-M02-05 | EMPLOYEE | ACCOUNT | 0..1 | 0..1 |
+| REL-M02-06 | ACCOUNT | ACCOUNT_ROLE | 0..N | 1..1 |
+| REL-M02-07 | ROLE | ACCOUNT_ROLE | 0..N | 1..1 |
+
+#### 4.6.1. Participation Constraints
+
+Mandatory participation applies to:
+
+- Each member in its loyalty account relationship.
+- Each loyalty account in its member relationship.
+- Each account role assignment in its account relationship.
+- Each account role assignment in its role relationship.
+
+Optional participation applies to:
+
+- Members without online accounts.
+- Accounts without member profiles.
+- Employees without application accounts.
+- Accounts without employee profiles.
+- Accounts awaiting role assignment.
+- Roles without assigned accounts.
+
+Conditional participation applies to:
+
+- Desk registrations requiring a responsible employee.
+- Desk registrations requiring a registration branch.
+- Member role assignments requiring a member profile.
+- Staff operations requiring an appropriate employee profile.
+- Branch-restricted operations requiring a valid branch assignment.
+
+Conditional constraints must be validated in addition
+to the cardinalities represented in the conceptual ERD.
+
+### 4.7. Business Constraints
+
+#### 4.7.1. Member Identification
+
+- BC-M02-01: Each member must have a unique member identifier.
+- BC-M02-02: Member identifiers must remain stable across branches.
+- BC-M02-03: Updating contact information must preserve the original member identifier.
+- BC-M02-04: Registration must record the original registration timestamp.
+- BC-M02-05: Registration must identify the original registration channel.
+- BC-M02-06: Registration must preserve the identity of the responsible creator.
+- BC-M02-07: Member registration alone must not grant gym access.
+- BC-M02-08: Demonstration and benchmark records must use synthetic personal data.
+
+#### 4.7.2. Account Management
+
+- BC-M02-09: Each account must have a unique account identifier.
+- BC-M02-10: Each login identifier must be unique.
+- BC-M02-11: Plaintext passwords must never be stored.
+- BC-M02-12: Disabled accounts must not access protected functions.
+- BC-M02-13: Successful authentication must establish a valid session.
+- BC-M02-14: Signing out must invalidate the current session.
+- BC-M02-15: Expired and revoked sessions must be rejected.
+- BC-M02-16: Account status must remain independent from membership validity.
+
+#### 4.7.3. Account Linking
+
+- BC-M02-17: A member may be linked to at most one online account.
+- BC-M02-18: An account may be linked to at most one member profile.
+- BC-M02-19: A matching phone number alone must not authorize account linking.
+- BC-M02-20: Linking an existing profile requires successful verification through an existing contact method.
+- BC-M02-21: Existing account associations must not be overwritten during registration.
+- BC-M02-22: Invalid or expired verification attempts must preserve existing information.
+- BC-M02-23: Ambiguous member matches require authorized manual verification.
+- BC-M02-24: Concurrent linking requests must allow at most one successful association.
+- BC-M02-25: Account linking must preserve existing purchases, payments and loyalty information.
+
+#### 4.7.4. Enrollment Ownership
+
+- BC-M02-26: Staff-assisted registration must identify the responsible employee.
+- BC-M02-27: Staff-assisted registration must identify the original registration branch.
+- BC-M02-28: The employee must be authorized to register members at the selected branch.
+- BC-M02-29: Online registration must preserve the original self-registration information.
+- BC-M02-30: Subsequent employee transfers must not change historical registration ownership.
+
+#### 4.7.5. Loyalty Initialization
+
+- BC-M02-31: Each member must own exactly one loyalty account.
+- BC-M02-32: Each loyalty account must belong to exactly one member.
+- BC-M02-33: New members must receive zero reward points.
+- BC-M02-34: New members must receive the Silver tier.
+- BC-M02-35: Linking an account must not create another loyalty account.
+- BC-M02-36: Member creation and loyalty initialization must be atomic.
+
+#### 4.7.6. Role Management
+
+- BC-M02-37: Each role must have a unique role identifier and role code.
+- BC-M02-38: Each account and role assignment must be unique.
+- BC-M02-39: An account may use only currently assigned and authorized roles.
+- BC-M02-40: Public registration must not grant employee or administrative roles.
+- BC-M02-41: Role assignments must be managed by authorized operations.
+- BC-M02-42: Administrative role changes must be recorded in audit logs.
+- BC-M02-43: System administrators must not grant themselves business privileges.
+- BC-M02-44: Technical administrator accounts must remain separate from business roles in the initial release.
+
+#### 4.7.7. Authorization and Data Protection
+
+- BC-M02-45: Protected requests must require valid authentication.
+- BC-M02-46: Backend authorization must validate every protected request.
+- BC-M02-47: Members may access only their own private information.
+- BC-M02-48: Employee operations must follow the applicable authorization scope.
+- BC-M02-49: Branch managers must remain restricted to their authorized branch.
+- BC-M02-50: System administrators must not access payroll or business revenue.
+- BC-M02-51: Sensitive credentials must not appear in application responses or logs.
+- BC-M02-52: Access must be denied unless explicitly authorized.
+
+#### 4.7.8. Transaction Consistency
+
+- BC-M02-53: New online registration must create the required member, account, member role and loyalty information atomically.
+- BC-M02-54: Failed registration must not leave partially created records.
+- BC-M02-55: Account linking must revalidate the current profile association before committing.
+- BC-M02-56: Repeated registration or linking requests must not create duplicate committed associations.
+
+#### 4.7.9. Shared Authentication and Audit Services
+
+Authentication sessions, verification challenges
+and audit records support the business operations
+of this module.
+
+Their storage, expiration, invalidation and
+retention mechanisms will be evaluated during
+the shared logical and physical design stages.
+
+Sensitive verification values must not be exposed
+through business reports or application logs.
+
+Authorization rules follow the permission matrix
+defined in section 4.2 of the Business Requirements
+document.
+
+### 4.8. Conceptual Entity-Relationship Diagram
+
+The following conceptual ERD represents member
+profiles, online accounts, role assignments,
+registration ownership and loyalty account
+initialization.
+
+```mermaid
+erDiagram
+    MEMBER |o..o| ACCOUNT : links_to
+    MEMBER ||..|| LOYALTY_ACCOUNT : owns
+    BRANCH |o..o{ MEMBER : enrolls_at_desk
+    EMPLOYEE |o..o{ MEMBER : registers_at_desk
+    EMPLOYEE |o..o| ACCOUNT : signs_in_with
+    ACCOUNT ||--o{ ACCOUNT_ROLE : has
+    ROLE ||--o{ ACCOUNT_ROLE : grants
+```
+
+The diagram contains four primary entities,
+three referenced entities and seven relationships.
+
+ACCOUNT_ROLE resolves the many-to-many relationship
+between ACCOUNT and ROLE.
+
+MEMBER and ACCOUNT maintain independent identifiers
+and optional participation.
+
+MEMBER and LOYALTY_ACCOUNT maintain mandatory
+one-to-one participation.
+
+Solid relationship lines represent identifying
+relationships.
+
+Dashed relationship lines represent non-identifying
+relationships.
+
+Registration channel restrictions and role-dependent
+participation constraints are documented separately
+in sections 4.6 and 4.7.
+
+The detailed definitions of EMPLOYEE and
+LOYALTY_ACCOUNT are provided by M08 and M07.
+
+### 4.9. Validation Scenarios
+
+Each validation scenario uses an independent
+initial dataset unless explicitly stated otherwise.
+
+#### Scenario 1 – New Online Registration
+
+A new customer successfully registers an
+online member account.
+
+Expected record changes:
+
+| Entity | New Records |
+|---|---:|
+| MEMBER | 1 |
+| ACCOUNT | 1 |
+| ACCOUNT_ROLE | 1 |
+| LOYALTY_ACCOUNT | 1 |
+| MEMBERSHIP | 0 |
+
+Expected results:
+
+- A unique member identifier is generated.
+- A unique online account is created.
+- The Member role is assigned.
+- The loyalty balance is initialized to zero.
+- The initial membership tier is Silver.
+- No purchased membership is created.
+- Gym access is not automatically granted.
+
+#### Scenario 2 – Staff-assisted Registration
+
+Receptionist NV001 registers a new member
+at branch CN01.
+
+Expected record changes:
+
+| Entity | New Records |
+|---|---:|
+| MEMBER | 1 |
+| ACCOUNT | 0 |
+| ACCOUNT_ROLE | 0 |
+| LOYALTY_ACCOUNT | 1 |
+
+Expected results:
+
+- The registration channel is Desk.
+- The responsible employee is NV001.
+- The registration branch is CN01.
+- The member receives a unique member identifier.
+- The member may purchase eligible service packages
+  through the authorized desk workflow.
+
+#### Scenario 3 – Existing Member Account Linking
+
+Member HV001 has the following existing information.
+
+| Attribute | Value |
+|---|---|
+| MemberID | HV001 |
+| Online Account | None |
+| Purchased Memberships | 2 |
+| Loyalty Points | 61 |
+| Current Tier | Gold |
+
+The member successfully completes account
+verification and linking.
+
+Expected results:
+
+- One new ACCOUNT is created.
+- One Member role assignment is created.
+- The existing MEMBER is preserved.
+- The existing LOYALTY_ACCOUNT is preserved.
+- Both purchased memberships remain available.
+- The loyalty balance remains 61 points.
+- The member tier remains Gold.
+- The original registration date remains unchanged.
+
+#### Scenario 4 – Duplicate Login Identifier
+
+An existing account uses the login identifier
+member001.
+
+A new customer attempts to register using
+the same identifier.
+
+Expected results:
+
+- The duplicate login identifier is rejected.
+- No additional account is created.
+- No partially created member or loyalty information remains.
+- Existing account information remains protected.
+
+#### Scenario 5 – Unauthorized Account Linking
+
+A customer provides a phone number matching
+an existing member profile.
+
+The customer fails the required verification.
+
+Expected results:
+
+- No account association is created.
+- Existing profile information remains unchanged.
+- Existing memberships and payment records remain protected.
+- No private purchase or loyalty information is disclosed.
+
+#### Scenario 6 – Concurrent Account Linking
+
+Two requests attempt to link different new accounts
+to the same unlinked member profile.
+
+Both requests reach the final linking operation
+concurrently after completing the required verification.
+
+Expected results:
+
+- Exactly one valid linking request succeeds.
+- The conflicting request is rejected.
+- Only one account is linked to the member.
+- No additional loyalty account is created.
+- No incomplete account registration remains.
+
+#### Scenario 7 – Multiple Authorized Roles
+
+Account TK002 is associated with employee PT001
+and member HV002.
+
+The account has the following permitted roles.
+
+| AccountID | RoleCode |
+|---|---|
+| TK002 | PT |
+| TK002 | MEM |
+
+Expected results:
+
+- The account may enter the authorized trainer workspace.
+- The account may enter the authorized member workspace.
+- Member operations use the applicable member scope.
+- Trainer operations use the applicable trainer scope.
+- Selecting an unassigned role is rejected.
+
+#### Scenario 8 – Disabled Account
+
+Member HV003 owns an account with Disabled status.
+
+The member also owns an active, fully paid membership.
+
+Expected results:
+
+- Online authentication is rejected.
+- Existing protected sessions must no longer grant access.
+- The member profile remains available to authorized staff.
+- Payment and loyalty history remains unchanged.
+- The purchased membership is not automatically cancelled.
+
+#### Scenario 9 – Unauthorized Member Access
+
+Member HV001 requests payment information
+belonging to member HV002.
+
+Expected results:
+
+- The backend rejects the request.
+- No protected payment information is returned.
+- Existing records remain unchanged.
+
+#### Scenario 10 – Branch Authorization
+
+A manager assigned to CN01 attempts to retrieve
+restricted business information belonging to CN02.
+
+Expected results:
+
+- The backend verifies the manager's effective assignment.
+- The requested branch is outside the authorized scope.
+- The request is rejected.
+- No restricted CN02 information is disclosed.
+
+#### Scenario 11 – Registration Transaction Failure
+
+A database failure occurs after member creation
+but before loyalty account initialization.
+
+Expected results:
+
+- The registration transaction is rolled back.
+- No partially created member profile remains.
+- No incomplete account association remains.
+- No duplicate loyalty information is created.
+- A subsequent registration attempt can be processed safely.
+
+#### Scenario 12 – Employee Transfer and Registration History
+
+Employee NV001 registers member HV001 at CN01
+on January 10, 2027.
+
+NV001 transfers to CN02 on February 1, 2027.
+
+Expected results:
+
+- The original member registration branch remains CN01.
+- The original responsible employee remains NV001.
+- The employee's current assignment is CN02.
+- Historical registration ownership remains accurate.
+
+#### Scenario 13 – Administrative Access Restrictions
+
+An administrator attempts to access restricted
+financial or employee compensation information.
+
+| Requested Operation | Expected Result |
+|---|---|
+| View authorized technical logs | Allowed |
+| Manage permitted accounts | Allowed |
+| View branch revenue | Denied |
+| View employee payroll | Denied |
+| Grant a business role to the administrator's own account | Denied |
+
+Administrative operations must preserve the
+authorization restrictions defined in the
+Business Requirements document.
+
+#### Scenario 14 – Member Contact Update
+
+Member HV001 updates their contact phone number
+through an authorized profile update operation.
+
+Expected results:
+
+- The member identifier remains HV001.
+- Existing memberships remain associated with HV001.
+- Historical invoices remain unchanged.
+- Loyalty information remains unchanged.
+- The account association remains unchanged.
+- Updated contact information follows the applicable
+  verification and duplicate detection policies.
