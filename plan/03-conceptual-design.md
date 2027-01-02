@@ -3521,7 +3521,7 @@ defined in M03.
 - BC-M04-114: Trainers may retrieve only their own received ratings.
 - BC-M04-115: Management rating visibility must follow authorized organizational scopes.
 - BC-M04-116: Authentication and authorization must be enforced by the backend.
-- BC-M04-117: Public slot availability must not disclose private employee scheduling information.
+- BC-M04-117: Available training slots must be accessible only to authorized members and receptionists without disclosing private employee scheduling information.
 
 #### 6.7.12. Attendance and Occupancy Calculation
 
@@ -3577,16 +3577,27 @@ with their original appointment records.
 
 #### 6.7.15. Transaction Boundaries
 
-**Check-in Transaction**
+**Check-out Transaction**
 
 1. Validate authentication and branch authorization.
-2. Verify request identity.
-3. Identify the member.
-4. Verify membership eligibility.
-5. Protect the single-open-visit constraint.
-6. Create the successful attendance record.
-7. Record the request outcome.
-8. Commit related changes together.
+2. Verify the original request identity.
+3. Retrieve and protect the specified CheckInID.
+4. Verify that the visit belongs to the identified member.
+5. Verify that the visit belongs to the current service branch.
+6. Verify that CheckOutTime remains NULL.
+7. Determine and validate the departure timestamp.
+8. Update the original attendance record.
+9. Record the request outcome.
+10. Commit related changes together.
+
+A repeated check-out request must preserve
+the original departure timestamp.
+
+A delayed check-out request must not modify
+a subsequent visit.
+
+Membership eligibility must not be re-evaluated
+as a condition for recording departure.
 
 **Booking Confirmation Transaction**
 
@@ -4137,3 +4148,1514 @@ evaluated under equivalent conditions.
 
 Actual performance results will be documented
 during physical database design and implementation.
+
+## 7. M05 – Sales and Payment Management
+
+### 7.1. Module Overview
+
+The Sales and Payment Management module manages
+membership sales, retail product sales, invoice
+processing and payment settlement across all
+FitLife Hub branches.
+
+The module preserves historical transaction
+information and supports multiple payment attempts
+for an individual invoice.
+
+It coordinates verified payment settlement with
+membership management, inventory management
+and loyalty management.
+
+The main responsibilities include:
+
+- Membership invoice creation.
+- Retail invoice creation.
+- Invoice detail management.
+- Historical selling price preservation.
+- Discount calculation and allocation.
+- Partial payment processing.
+- Cash payment recording.
+- Simulated card payment processing.
+- VNPAY Sandbox integration.
+- Payment outcome verification.
+- Outstanding balance calculation.
+- Payment reconciliation.
+- Duplicate payment prevention.
+- Membership benefit allocation.
+- Inventory settlement coordination.
+- Loyalty processing coordination.
+- Invoice and payment history retrieval.
+- Sales and payment reporting support.
+
+The initial release supports simulated financial
+transactions and VNPAY Sandbox integration.
+
+Real financial transactions, refunds and
+post-payment adjustments remain outside
+the initial release scope.
+
+### 7.2. Related Requirements
+
+#### 7.2.1. Functional Requirements
+
+| Requirement ID | Description |
+|---|---|
+| FR-M03-02 | Create pending memberships for purchased packages |
+| FR-M03-03 | Apply membership benefits after full payment |
+| FR-M05-01 | Generate membership and retail invoices |
+| FR-M05-02 | Calculate and preserve selling prices and discounts |
+| FR-M05-03 | Record cash and simulated card payment attempts |
+| FR-M05-04 | Initiate VNPAY Sandbox payments |
+| FR-M05-05 | Verify external payment notifications |
+| FR-M05-06 | Process invoice settlement and applicable benefits |
+| FR-M05-07 | Retrieve authorized invoice and payment history |
+| FR-M06-04 | Reserve inventory during retail order confirmation |
+| FR-M06-05 | Deduct or release reserved inventory |
+| FR-M07-01 | Award eligible loyalty points |
+| FR-M07-02 | Retrieve loyalty balances and membership tiers |
+| FR-M07-03 | Maintain loyalty transaction history |
+| FR-M07-04 | Maintain rolling membership tier calculations |
+| FR-RPT-01 | Generate payment collection and net sales reports |
+| FR-RPT-03 | Generate product and package sales rankings |
+
+#### 7.2.2. Non-functional Requirements
+
+| Requirement ID | Description |
+|---|---|
+| NFR-PERF-04 | Support efficient reporting queries |
+| NFR-SCAL-04 | Support large synthetic benchmark datasets |
+| NFR-CON-03 | Prevent concurrent inventory overselling |
+| NFR-CON-04 | Prevent duplicate payment settlement effects |
+| NFR-DATA-01 | Preserve entity and relationship integrity |
+| NFR-DATA-02 | Maintain accurate financial information |
+| NFR-DATA-03 | Preserve loyalty calculation accuracy |
+| NFR-DATA-05 | Maintain accurate inventory balances |
+| NFR-SEC-01 | Require authenticated access |
+| NFR-SEC-02 | Enforce authorized data scopes |
+| NFR-SEC-03 | Protect payment and integration information |
+| NFR-REL-01 | Preserve transaction atomicity |
+| NFR-REL-02 | Prevent duplicate business effects |
+| NFR-USE-02 | Display clear payment outcomes |
+
+#### 7.2.3. Related Business Processes
+
+| Process ID | Relationship with Sales and Payment Management |
+|---|---|
+| BP-01 | Identify members and authenticated accounts |
+| BP-02 | Create membership purchases and pending benefits |
+| BP-03 | Manage invoices, payments and loyalty processing |
+| BP-06 | Reserve and settle retail inventory |
+| BP-08 | Generate payment collection and sales reports |
+
+#### 7.2.4. Related Operational Problems
+
+- OP-03 – Large historical datasets and slow reporting.
+- OP-04 – Expensive loyalty and membership tier calculations.
+
+Payment processing must also preserve transaction
+consistency under concurrent and repeated operations.
+
+### 7.3. Entity Identification
+
+#### 7.3.1. Primary Entities
+
+| Entity | Classification | Business Purpose |
+|---|---|---|
+| INVOICE | Transaction Entity | Represent a confirmed sale and its financial information |
+| INVOICE_DETAIL | Transaction Entity | Preserve individual purchased items and historical selling prices |
+| PAYMENT | Transaction Entity | Represent an individual payment attempt |
+
+#### 7.3.2. Supporting Entities
+
+| Entity | Classification | Business Purpose |
+|---|---|---|
+| PAYMENT_RECONCILIATION | Transaction Entity | Track payment discrepancies, verification and recovery outcomes |
+
+#### 7.3.3. Referenced Entities
+
+| Entity | Responsible Module | Business Purpose |
+|---|---|---|
+| BRANCH | M01 | Identify the issuing branch |
+| MEMBER | M02 | Identify the purchasing member |
+| ACCOUNT | M02 | Identify authenticated invoice creators and payment initiators |
+| PACKAGE | M03 | Identify purchased service packages |
+| MEMBERSHIP | M03 | Identify purchased membership periods |
+| PRODUCT | M06 | Identify purchased retail products |
+| STOCK_RESERVATION | M06 | Identify reserved inventory quantities |
+| STOCK_LEDGER | M06 | Preserve inventory settlement movements |
+| LOYALTY_ACCOUNT | M07 | Maintain current loyalty balances |
+| LOYALTY_TRANSACTION | M07 | Preserve invoice-based reward transactions |
+| MEMBER_DAILY_SPENDING | M07 | Maintain daily eligible spending |
+| EMPLOYEE | M08 | Identify responsible payment operators |
+
+#### 7.3.4. Initial Design Assumptions
+
+- All monetary amounts are represented in VND.
+- Each invoice belongs to exactly one member.
+- Each invoice belongs to exactly one issuing branch.
+- Each invoice identifies its authenticated creator.
+- Each confirmed invoice contains at least one detail.
+- Each invoice detail represents one package or one product.
+- Membership and retail purchases use separate invoices in the proposed initial design.
+- Each package invoice line represents one purchased membership.
+- Each product line may contain multiple units of the same product.
+- An invoice may have multiple payment attempts.
+- An invoice may receive multiple successful partial payments.
+- At most one unresolved payment attempt may exist per invoice.
+- Membership benefits require full invoice settlement.
+- Inventory settlement applies only to product lines.
+- Eligible loyalty processing occurs once per fully paid invoice.
+- Business dates and times follow Vietnam local time.
+
+### 7.4. Entity Attributes
+
+#### 7.4.1. INVOICE
+
+INVOICE represents a confirmed membership purchase
+or retail sale associated with an individual member.
+
+**Identifier**
+
+`InvoiceID`
+
+| Attribute | Classification | Description | Required |
+|---|---|---|---|
+| InvoiceID | Identifier | Unique invoice identifier | Yes |
+| InvoiceType | Simple | Membership or Retail | Yes |
+| IssuedAt | Temporal | Original invoice creation timestamp | Yes |
+| CreatorRole | Simple | Authorized acting role at invoice creation | Yes |
+| CreationRequestID | Simple | Original invoice creation request identity | Yes |
+| Subtotal | Derived | Total original amount before discounts | Yes |
+| InvoiceDiscount | Simple | Discount applied at invoice level | Yes |
+| TotalDiscount | Derived | Combined eligible line and invoice discounts | Yes |
+| InvoiceTotal | Derived | Final invoice amount after discounts | Yes |
+| PaidAmount | Derived | Total verified successful payments | Yes |
+| RemainingBalance | Derived | Outstanding invoice amount | Yes |
+| InvoiceStatus | Derived | Current financial settlement status | Yes |
+| OrderStatus | Optional | Retail order lifecycle status | Conditional |
+| FullyPaidAt | Optional temporal | First verified full settlement timestamp | Conditional |
+
+Each invoice must be associated with:
+
+- Exactly one MEMBER.
+- Exactly one issuing BRANCH.
+- Exactly one authenticated creator ACCOUNT.
+- One or more INVOICE_DETAIL records.
+
+An invoice may be associated with zero or
+multiple PAYMENT records.
+
+The invoice creator must remain distinguishable
+from subsequent payment operators.
+
+**Invoice Status**
+
+| Status | Description |
+|---|---|
+| Unpaid | No successful payment has been collected |
+| PartiallyPaid | Successful payments cover part of the invoice total |
+| Paid | Successful payments cover the entire invoice total |
+
+**Retail Order Status**
+
+| Status | Description |
+|---|---|
+| Open | The retail order remains active |
+| Completed | The retail order has been fully settled |
+| Cancelled | The eligible unpaid order has been cancelled |
+| Expired | The eligible unpaid order has exceeded its reservation deadline |
+
+Retail order status applies only to retail invoices.
+
+The initial design requires a positive invoice total.
+Zero-value promotional invoices require a separate
+business policy before implementation.
+
+Physical storage decisions for derived financial
+attributes will be evaluated during subsequent
+database design phases.
+
+#### 7.4.2. INVOICE_DETAIL
+
+INVOICE_DETAIL represents an individual purchased
+service package or retail product line.
+
+**Identifier**
+
+`InvoiceDetailID`
+
+| Attribute | Classification | Description | Required |
+|---|---|---|---|
+| InvoiceDetailID | Identifier | Unique invoice line identifier | Yes |
+| LineNumber | Simple | Stable line order within the invoice | Yes |
+| LineType | Simple | Package or Product | Yes |
+| Quantity | Simple | Number of purchased units | Yes |
+| UnitPrice | Simple | Historical unit selling price | Yes |
+| LineDiscount | Simple | Discount applied directly to the line | Yes |
+| GrossLineAmount | Derived | Original amount before discounts | Yes |
+| AllocatedInvoiceDiscount | Derived | Invoice discount allocated to the line | Yes |
+| NetLineAmount | Derived | Final line amount after applicable discounts | Yes |
+
+Each invoice detail belongs to exactly one INVOICE.
+
+Each detail must reference exactly one of the
+following business entities:
+
+- PACKAGE.
+- PRODUCT.
+
+Package and product references are mutually exclusive.
+
+A package detail must generate one corresponding
+MEMBERSHIP.
+
+A product detail must identify the corresponding
+inventory reservation for a confirmed retail order.
+
+Historical unit prices and applied discounts must
+remain available independently of future catalog changes.
+
+**Line Calculation**
+
+`GrossLineAmount = Quantity × UnitPrice`
+
+`NetLineAmount = GrossLineAmount - LineDiscount - AllocatedInvoiceDiscount`
+
+Invoice-level discounts must be allocated according
+to the reporting rules defined in BP-08.
+
+#### 7.4.3. PAYMENT
+
+PAYMENT represents an individual attempt to collect
+money for an existing invoice.
+
+**Identifier**
+
+`PaymentID`
+
+| Attribute | Classification | Description | Required |
+|---|---|---|---|
+| PaymentID | Identifier | Unique internal payment identifier | Yes |
+| PaymentMethod | Simple | Cash, SimulatedCard or VNPAY | Yes |
+| Amount | Simple | Requested payment amount in VND | Yes |
+| PaymentStatus | Simple | Current payment processing status | Yes |
+| IdempotencyKey | Simple | Original payment initiation request identity | Yes |
+| RequestFingerprint | Simple | Stable identity of the original request information | Yes |
+| CreatedAt | Temporal | Payment attempt creation timestamp | Yes |
+| InitiatorRole | Simple | Authorized acting role at initiation | Yes |
+| PaymentTime | Optional temporal | Verified successful payment timestamp | Conditional |
+| FinalizedAt | Optional temporal | Verified final outcome processing timestamp | Conditional |
+| PaymentReference | Optional | Unique external payment attempt reference | Conditional |
+| MerchantCode | Optional | Configured external merchant identifier | Conditional |
+| GatewayTransactionID | Optional | Transaction identifier supplied by the gateway | Conditional |
+| GatewayResponseCode | Optional | Verified gateway response code | Conditional |
+| GatewayTransactionStatus | Optional | Verified external transaction status | Conditional |
+| FailureReason | Optional | Confirmed payment failure information | Conditional |
+
+Each payment attempt must reference exactly one
+existing INVOICE.
+
+Each payment attempt must identify the authenticated
+ACCOUNT responsible for initiation.
+
+Staff-assisted payment operations must also identify
+the responsible EMPLOYEE.
+
+External gateway identifiers apply to VNPAY
+payment attempts.
+
+**Payment Status**
+
+| Status | Description |
+|---|---|
+| Pending | No verified final outcome is available |
+| Success | The payment has been verified as successful |
+| Failed | The payment has been conclusively verified as unsuccessful |
+
+Permitted status transitions include:
+
+- Pending to Success.
+- Pending to Failed.
+
+Cash and simulated card attempts may reach their
+verified final outcome during the initial operation.
+
+A conclusive failure must remain available
+in payment history.
+
+A subsequent independent payment attempt must
+receive a new PaymentID.
+
+A repeated submission of the same initiation
+request must preserve the original payment identity.
+
+#### 7.4.4. PAYMENT_RECONCILIATION
+
+PAYMENT_RECONCILIATION represents a payment
+discrepancy requiring investigation, verification
+or recovery.
+
+**Identifier**
+
+`ReconciliationID`
+
+| Attribute | Classification | Description | Required |
+|---|---|---|---|
+| ReconciliationID | Identifier | Unique reconciliation case identifier | Yes |
+| ReasonCode | Simple | Reason for opening the case | Yes |
+| ReconciliationStatus | Simple | Current investigation status | Yes |
+| DetectedAt | Temporal | Discrepancy detection timestamp | Yes |
+| LastCheckedAt | Optional temporal | Latest verification timestamp | No |
+| VerifiedGatewayResult | Optional | Verified external payment outcome | Conditional |
+| ResolutionNote | Optional | Explanation of the recovery outcome | Conditional |
+| ResolvedAt | Optional temporal | Case resolution timestamp | Conditional |
+
+Each reconciliation case belongs to exactly
+one existing PAYMENT.
+
+A payment may require multiple reconciliation
+cases over its lifetime.
+
+The proposed reconciliation statuses include:
+
+| Status | Description |
+|---|---|
+| Open | A discrepancy requires investigation |
+| Investigating | Verification or recovery is in progress |
+| Escalated | Authorized management review is required |
+| Resolved | The discrepancy has been resolved |
+
+Typical reconciliation reasons include:
+
+- Missing external payment notification.
+- Conflicting external payment results.
+- Payment amount mismatch.
+- External payment success followed by internal failure.
+- Unresolved payment timeout.
+- Inconsistent membership or inventory settlement data.
+
+Reconciliation must preserve the original payment
+identity and verified transaction history.
+
+Automated and manual recovery operations must
+retain an audit trail identifying the responsible
+system process or authorized employee.
+
+### 7.5. Relationship Analysis
+
+#### 7.5.1. MEMBER and INVOICE
+
+A member may have zero or multiple invoices.
+
+Each invoice belongs to exactly one purchasing
+member.
+
+The relationship preserves individual purchase
+and transaction history.
+
+#### 7.5.2. BRANCH and INVOICE
+
+A branch may issue multiple invoices.
+
+Each invoice identifies exactly one issuing branch.
+
+Payment collections and net sales must remain
+attributed to the original issuing branch.
+
+#### 7.5.3. ACCOUNT and INVOICE
+
+An authenticated account may create multiple
+authorized invoices.
+
+Each invoice identifies exactly one authenticated
+creator account.
+
+The creator may represent a purchasing member
+or an authorized employee.
+
+The original creator and acting role must remain
+traceable after payment processing.
+
+#### 7.5.4. INVOICE and INVOICE_DETAIL
+
+A confirmed invoice contains one or multiple
+invoice details.
+
+Each invoice detail belongs to exactly one invoice.
+
+The invoice detail preserves item quantities,
+historical selling prices and applicable discounts.
+
+#### 7.5.5. PACKAGE and INVOICE_DETAIL
+
+A package may appear in multiple invoice details
+across different purchases.
+
+A package invoice detail must reference exactly
+one package.
+
+A product invoice detail must not reference a package.
+
+#### 7.5.6. PRODUCT and INVOICE_DETAIL
+
+A product may appear in multiple retail invoice
+details.
+
+A product invoice detail must reference exactly
+one product.
+
+A package invoice detail must not reference a product.
+
+The relationship between invoices and catalog
+items is resolved through INVOICE_DETAIL.
+
+#### 7.5.7. INVOICE_DETAIL and MEMBERSHIP
+
+Each package invoice detail must generate exactly
+one corresponding membership period.
+
+Each purchased membership must reference its
+original package invoice detail.
+
+Product invoice details must not create memberships.
+
+The purchased member and package must match the
+corresponding invoice and invoice detail.
+
+#### 7.5.8. INVOICE_DETAIL and STOCK_RESERVATION
+
+Each product invoice detail in a confirmed retail
+order must identify one corresponding stock reservation
+under the initial design.
+
+The reservation must preserve the invoice detail,
+product, issuing branch and requested quantity.
+
+Package invoice details must not generate inventory
+reservations.
+
+Detailed reservation management is defined in M06.
+
+#### 7.5.9. INVOICE and PAYMENT
+
+An invoice may receive zero or multiple payment
+attempts.
+
+Each payment attempt belongs to exactly one invoice.
+
+Multiple successful payment attempts may contribute
+to the same invoice balance.
+
+Failed and pending attempts must remain distinguishable
+from successful collections.
+
+#### 7.5.10. ACCOUNT and PAYMENT
+
+An authenticated account may initiate multiple
+payment attempts.
+
+Each payment attempt identifies exactly one
+authenticated initiating account.
+
+External payment notifications must preserve
+the original payment initiator.
+
+#### 7.5.11. EMPLOYEE and PAYMENT
+
+An authorized employee may process multiple
+staff-assisted payment attempts.
+
+A staff-assisted payment must identify its
+responsible employee.
+
+Member-initiated online payments do not require
+a staff payment operator.
+
+#### 7.5.12. PAYMENT and PAYMENT_RECONCILIATION
+
+A payment may require zero or multiple reconciliation
+cases.
+
+Each reconciliation case references exactly one
+original payment attempt.
+
+Reconciliation must preserve the original verified
+payment information and recovery history.
+
+#### 7.5.13. INVOICE and LOYALTY_TRANSACTION
+
+An eligible fully paid invoice may generate at most
+one positive loyalty award transaction.
+
+Each invoice-based loyalty award must identify
+its original invoice.
+
+Invoices earning zero points must still contribute
+to eligible spending when applicable.
+
+Detailed loyalty transaction and membership tier
+management are defined in M07.
+
+### 7.6. Cardinality Analysis
+
+| Relationship ID | Entity A | Entity B | B per A | A per B |
+|---|---|---|---|---|
+| REL-M05-01 | MEMBER | INVOICE | 0..N | 1..1 |
+| REL-M05-02 | BRANCH | INVOICE | 0..N | 1..1 |
+| REL-M05-03 | ACCOUNT | INVOICE | 0..N | 1..1 |
+| REL-M05-04 | INVOICE | INVOICE_DETAIL | 1..N | 1..1 |
+| REL-M05-05 | PACKAGE | INVOICE_DETAIL | 0..N | 0..1 |
+| REL-M05-06 | PRODUCT | INVOICE_DETAIL | 0..N | 0..1 |
+| REL-M05-07 | INVOICE_DETAIL | MEMBERSHIP | 0..1 | 1..1 |
+| REL-M05-08 | INVOICE_DETAIL | STOCK_RESERVATION | 0..1 | 1..1 |
+| REL-M05-09 | INVOICE | PAYMENT | 0..N | 1..1 |
+| REL-M05-10 | ACCOUNT | PAYMENT | 0..N | 1..1 |
+| REL-M05-11 | EMPLOYEE | PAYMENT | 0..N | 0..1 |
+| REL-M05-12 | PAYMENT | PAYMENT_RECONCILIATION | 0..N | 1..1 |
+| REL-M05-13 | INVOICE | LOYALTY_TRANSACTION (Award) | 0..1 | 1..1 |
+
+#### 7.6.1. Participation Constraints
+
+**Mandatory Participation**
+
+- Each invoice must identify its purchasing member.
+- Each invoice must identify its issuing branch.
+- Each invoice must identify its authenticated creator.
+- Each confirmed invoice must contain at least one detail.
+- Each invoice detail must reference its invoice.
+- Each payment attempt must reference its invoice.
+- Each payment attempt must identify its initiator.
+- Each reconciliation case must reference its payment.
+- Each invoice-based loyalty award must identify its invoice.
+
+**Optional Participation**
+
+- Members may exist without invoices.
+- Invoices may exist without payment attempts.
+- Products and packages may exist without previous sales.
+- Payments may exist without reconciliation cases.
+- Online payments may exist without staff operators.
+- Fully paid invoices may exist without positive loyalty awards.
+
+**Conditional Participation**
+
+- Package lines require exactly one PACKAGE.
+- Product lines require exactly one PRODUCT.
+- Package lines require exactly one MEMBERSHIP.
+- Confirmed product lines require exactly one STOCK_RESERVATION.
+- Staff-assisted payments require a responsible EMPLOYEE.
+- Successful payments require a verified PaymentTime.
+- Fully paid invoices require a FullyPaidAt timestamp.
+- External payments require unique payment references.
+- Resolved reconciliation cases require resolution information.
+
+#### 7.6.2. Exclusive Participation Constraints
+
+Package and product participation in INVOICE_DETAIL
+must satisfy an exclusive-or constraint.
+
+Each invoice detail must reference exactly one
+catalog item type.
+
+| LineType | PACKAGE | PRODUCT | Valid |
+|---|---|---|---|
+| Package | Present | Absent | Yes |
+| Product | Absent | Present | Yes |
+| Package | Present | Present | No |
+| Product | Absent | Absent | No |
+
+Membership invoices contain package lines only.
+
+Retail invoices contain product lines only
+under the proposed initial design.
+
+### 7.7. Business Constraints
+
+#### 7.7.1. Invoice Creation
+
+- BC-M05-01: Each invoice must have a unique InvoiceID.
+- BC-M05-02: Each invoice must reference an existing member.
+- BC-M05-03: Each invoice must identify exactly one issuing branch.
+- BC-M05-04: Each invoice must identify its authenticated creator.
+- BC-M05-05: Each invoice must preserve its original issue timestamp.
+- BC-M05-06: Each confirmed invoice must contain at least one invoice detail.
+- BC-M05-07: Invoice creation must preserve the original responsible actor.
+- BC-M05-08: Repeated invoice creation requests must not create duplicate invoices.
+- BC-M05-09: Invoice totals must be calculated using trusted backend information.
+- BC-M05-10: Paid invoices must not be overwritten by staff.
+- BC-M05-11: Historical invoices must remain available for authorized retrieval.
+- BC-M05-12: Membership and retail invoices must follow their applicable creation workflows.
+
+#### 7.7.2. Invoice Detail Integrity
+
+- BC-M05-13: Each invoice detail must have a unique InvoiceDetailID.
+- BC-M05-14: Each detail must belong to exactly one invoice.
+- BC-M05-15: LineNumber must be unique within its invoice.
+- BC-M05-16: Each detail must reference exactly one package or product.
+- BC-M05-17: Package and product references must be mutually exclusive.
+- BC-M05-18: Quantity must be a positive integer.
+- BC-M05-19: Each package line must represent one purchased membership.
+- BC-M05-20: Package line quantity must equal one.
+- BC-M05-21: Product quantities must respect inventory availability.
+- BC-M05-22: Historical selling prices must be preserved.
+- BC-M05-23: Future catalog price changes must not modify historical invoice details.
+- BC-M05-24: Historical discount information must remain traceable.
+- BC-M05-25: Package lines must not generate retail inventory deductions.
+- BC-M05-26: Product lines must not generate memberships.
+
+#### 7.7.3. Financial Calculation
+
+- BC-M05-27: All monetary amounts must use VND.
+- BC-M05-28: Monetary calculations must preserve exact currency values.
+- BC-M05-29: Unit prices must be non-negative.
+- BC-M05-30: Discounts must be non-negative.
+- BC-M05-31: Applicable discounts must not exceed their eligible amounts.
+- BC-M05-32: Each discount must be applied exactly once.
+- BC-M05-33: The initial design requires a positive final invoice total.
+- BC-M05-34: Invoice totals must equal the sum of final net line amounts.
+- BC-M05-35: Accepted successful payments must not exceed the invoice total.
+- BC-M05-36: Remaining invoice balances must never become negative.
+- BC-M05-37: Pending and failed payments must not increase collected amounts.
+- BC-M05-38: Historical financial calculations must remain reproducible.
+
+#### 7.7.4. Invoice Calculation Rules
+
+The invoice subtotal is calculated using:
+
+`Subtotal = SUM(Quantity × UnitPrice)`
+
+The total applicable discount is calculated using:
+
+`TotalDiscount = SUM(LineDiscount) + InvoiceDiscount`
+
+The final invoice amount is calculated using:
+
+`InvoiceTotal = Subtotal - TotalDiscount`
+
+The total collected amount is calculated using:
+
+`PaidAmount = SUM(Amount of successful payments)`
+
+The outstanding invoice balance is calculated using:
+
+`RemainingBalance = InvoiceTotal - PaidAmount`
+
+The following constraints must always hold:
+
+- Subtotal >= 0.
+- TotalDiscount >= 0.
+- TotalDiscount < Subtotal under the initial design.
+- InvoiceTotal > 0.
+- PaidAmount >= 0.
+- PaidAmount <= InvoiceTotal.
+- RemainingBalance >= 0.
+- SUM(NetLineAmount) = InvoiceTotal.
+
+#### 7.7.5. Discount Allocation
+
+Invoice-level discounts must be allocated
+proportionally to eligible original line amounts.
+
+The proposed allocation formula is:
+
+`AllocatedInvoiceDiscount = InvoiceDiscount × EligibleGrossLineAmount / TotalEligibleGrossAmount`
+
+The allocation process must:
+
+1. Identify eligible invoice details.
+2. Determine the eligible allocation amounts.
+3. Validate that allocation is possible.
+4. Calculate the proportional discount of each eligible line.
+5. Apply consistent VND rounding.
+6. Assign any rounding difference to the final eligible line.
+7. Verify that no net line amount becomes negative.
+8. Verify that allocated discounts equal the original invoice discount.
+
+LineNumber determines the stable allocation order.
+
+An invoice-level discount must not be applied
+when no eligible allocation amount exists.
+
+Allocation must respect applicable line discounts
+and remaining eligible line values.
+
+#### 7.7.6. Invoice Status Evaluation
+
+Invoice status is determined by the verified
+successful payment total.
+
+| Condition | InvoiceStatus |
+|---|---|
+| PaidAmount = 0 | Unpaid |
+| PaidAmount > 0 and PaidAmount < InvoiceTotal | PartiallyPaid |
+| PaidAmount = InvoiceTotal | Paid |
+
+A failed payment attempt must preserve all
+previous successful collections.
+
+The first transition to Paid must record FullyPaidAt.
+
+Subsequent duplicate confirmations must preserve
+the original FullyPaidAt value.
+
+#### 7.7.7. Payment Initiation
+
+- BC-M05-39: Each payment attempt must have a unique PaymentID.
+- BC-M05-40: Each payment must reference exactly one invoice.
+- BC-M05-41: Payment amounts must be greater than zero.
+- BC-M05-42: A new payment amount must not exceed the remaining balance.
+- BC-M05-43: A fully paid invoice must reject new independent payment attempts.
+- BC-M05-44: Cancelled and expired retail orders must reject new payment attempts.
+- BC-M05-45: An invoice may have at most one unresolved payment attempt.
+- BC-M05-46: Each external payment attempt must have a unique PaymentReference.
+- BC-M05-47: Payment initiation must preserve the authenticated initiating account.
+- BC-M05-48: Staff-assisted payments must preserve the responsible employee.
+- BC-M05-49: Repeated initiation requests must reuse the original payment identity.
+- BC-M05-50: Conflicting reuse of an idempotency key must be rejected.
+- BC-M05-51: A retry after confirmed failure must receive a new payment identity.
+- BC-M05-52: Concurrent payment initiation must preserve outstanding balance consistency.
+
+#### 7.7.8. Payment Verification
+
+- BC-M05-53: External payment notifications must be verified before settlement.
+- BC-M05-54: The configured merchant identity must be verified.
+- BC-M05-55: The original payment reference must be identified.
+- BC-M05-56: Gateway amounts must be normalized and matched against the expected payment amount.
+- BC-M05-57: Applicable gateway response and transaction status codes must be verified.
+- BC-M05-58: Invalid notifications must not modify verified business records.
+- BC-M05-59: Unknown payment references must not create new payment attempts.
+- BC-M05-60: Duplicate payment notifications must not increase collected amounts.
+- BC-M05-61: Previously verified final outcomes must not be overwritten by conflicting notifications.
+- BC-M05-62: Browser redirects must not independently settle invoices.
+- BC-M05-63: Browser timeouts must not automatically mark payments as Failed.
+- BC-M05-64: Closing the browser must not prevent verified server-side settlement.
+- BC-M05-65: Payment credentials must remain protected in backend configuration.
+
+#### 7.7.9. Membership Settlement
+
+- BC-M05-66: Each package invoice line must create a corresponding Pending membership.
+- BC-M05-67: Membership creation and its associated invoice records must be atomic.
+- BC-M05-68: Partial payment must not grant membership benefits.
+- BC-M05-69: Full invoice settlement must apply eligible membership benefits.
+- BC-M05-70: Future memberships must preserve their original start times.
+- BC-M05-71: Each membership must receive its applicable PT allowance at most once.
+- BC-M05-72: Duplicate settlement must not create additional memberships.
+- BC-M05-73: Existing memberships must remain independent from additional purchases.
+
+#### 7.7.10. Inventory Settlement
+
+- BC-M05-74: Product inventory must be reserved during retail order confirmation.
+- BC-M05-75: Inventory reservations must belong to the issuing branch.
+- BC-M05-76: All required product lines must be reserved atomically.
+- BC-M05-77: Full retail invoice settlement must consume applicable reservations.
+- BC-M05-78: Each product invoice detail must generate at most one Sale movement.
+- BC-M05-79: Partial payments must preserve applicable inventory reservations.
+- BC-M05-80: Failed payment attempts must not automatically release reservations.
+- BC-M05-81: Unresolved payment attempts must preserve inventory reservations.
+- BC-M05-82: Only eligible unpaid cancellations or expirations may release reservations.
+- BC-M05-83: Reservation release and payment settlement must not affect the same reservation twice.
+
+#### 7.7.11. Loyalty Settlement
+
+- BC-M05-84: Loyalty processing must occur when an eligible invoice first becomes Paid.
+- BC-M05-85: Eligible loyalty spending must use the final invoice amount after discounts.
+- BC-M05-86: Each eligible invoice may generate at most one positive loyalty award.
+- BC-M05-87: Partial payments must not independently generate loyalty awards.
+- BC-M05-88: Failed payment attempts must not generate loyalty awards.
+- BC-M05-89: Reward points must be rounded down separately for each invoice.
+- BC-M05-90: Monetary remainders must not be transferred between invoices.
+- BC-M05-91: Eligible spending must be recorded even when earned points equal zero.
+- BC-M05-92: Duplicate settlement must not increase eligible spending.
+- BC-M05-93: Loyalty account updates must remain consistent with loyalty transaction history.
+- BC-M05-94: Eligible spending must use the first full payment date.
+
+The initial loyalty calculation follows:
+
+`EarnedPoints = FLOOR(EligibleInvoiceAmount / 100000)`
+
+Detailed membership tier and rolling spending
+calculations are defined in M07.
+
+#### 7.7.12. Payment Reconciliation
+
+- BC-M05-95: Unverified payment outcomes must remain unresolved.
+- BC-M05-96: Conflicting payment outcomes must be referred for reconciliation.
+- BC-M05-97: Each reconciliation case must identify its original payment.
+- BC-M05-98: Payment recovery must preserve the original payment reference.
+- BC-M05-99: Reconciliation must verify external transaction information.
+- BC-M05-100: Reconciliation must reuse the original settlement rules.
+- BC-M05-101: Recovery must not create duplicate customer charges.
+- BC-M05-102: Resolution must preserve the responsible process and resolution information.
+- BC-M05-103: Internal database rollback must not be treated as external payment reversal.
+- BC-M05-104: Unresolved discrepancies must support authorized management review.
+
+#### 7.7.13. Authorization and Data Visibility
+
+- BC-M05-105: Members may retrieve only their own invoices and payment history.
+- BC-M05-106: Members may initiate online payments for their own eligible invoices.
+- BC-M05-107: Receptionists may create authorized membership invoices.
+- BC-M05-108: Receptionists may retrieve authorized branch invoice summaries.
+- BC-M05-109: Receptionists must not retrieve detailed payment attempt history.
+- BC-M05-110: Sales staff may issue retail invoices within their authorized branch.
+- BC-M05-111: Sales staff and branch managers may record cash and simulated card payments.
+- BC-M05-112: Authorized sales staff may initiate branch-assisted online payments.
+- BC-M05-113: Branch managers may review branch-level invoices and payments.
+- BC-M05-114: Company management may review authorized invoices and payments across branches.
+- BC-M05-115: System administrators must not receive unrestricted financial information.
+- BC-M05-116: Payment authorization must be enforced by the backend.
+- BC-M05-117: Authorized financial operations must preserve applicable audit information.
+
+#### 7.7.14. Idempotency and Duplicate Prevention
+
+The following business identities support duplicate
+prevention and transaction recovery.
+
+| Operation | Proposed Business Identity |
+|---|---|
+| Invoice creation | Creator, operation and CreationRequestID |
+| Payment initiation | Initiating account, operation and IdempotencyKey |
+| External payment attempt | PaymentReference |
+| Successful gateway transaction | MerchantCode and GatewayTransactionID |
+| Invoice settlement | InvoiceID and first transition to Paid |
+| Membership allocation | InvoiceDetailID |
+| Inventory sale deduction | InvoiceDetailID and Sale movement type |
+| Loyalty award | InvoiceID and award type |
+| Eligible spending contribution | InvoiceID |
+
+A repeated authorized request with the same
+identity and original business information must
+preserve the previously committed outcome.
+
+Conflicting reuse of an existing request identity
+must be rejected or referred for investigation.
+
+Implementation-level uniqueness constraints and
+concurrency controls will be evaluated during
+logical and physical database design.
+
+#### 7.7.15. Transaction Boundaries
+
+**Membership Invoice Creation Transaction**
+
+1. Validate member and creator authorization.
+2. Validate selected commercial packages.
+3. Retrieve applicable selling prices and discounts.
+4. Verify the original purchase request identity.
+5. Calculate invoice amounts.
+6. Create the invoice.
+7. Create the corresponding package invoice details.
+8. Create one Pending membership per package detail.
+9. Commit all related records together.
+
+**Retail Invoice Creation Transaction**
+
+1. Verify employee and branch authorization.
+2. Validate the purchasing member.
+3. Retrieve trusted product information.
+4. Verify the original retail request identity.
+5. Calculate invoice amounts.
+6. Create the retail invoice and product details.
+7. Atomically reserve the required inventory.
+8. Record applicable inventory reservation movements.
+9. Commit all related records together.
+
+**Payment Initiation Transaction**
+
+1. Validate authentication and authorization.
+2. Verify the original initiation request identity.
+3. Retrieve and protect the invoice.
+4. Revalidate the current outstanding balance.
+5. Check for unresolved payment attempts.
+6. Validate the requested payment amount.
+7. Generate the payment identity and applicable reference.
+8. Create the Pending payment record.
+9. Commit the initiation transaction.
+
+External gateway interaction must occur after
+the initiation transaction has committed.
+
+The system must not keep a database transaction
+open while waiting for external payment completion.
+
+**Payment Settlement Transaction**
+
+1. Verify the incoming payment result.
+2. Retrieve and protect the invoice and payment attempt.
+3. Revalidate payment identity and current status.
+4. Detect duplicate or conflicting outcomes.
+5. Record the verified payment result.
+6. Recalculate the successful payment total.
+7. Determine the remaining invoice balance.
+8. Update invoice status.
+9. Detect the first transition to Paid.
+10. Record FullyPaidAt when applicable.
+11. Apply applicable membership benefits.
+12. Consume applicable inventory reservations.
+13. Record applicable inventory movements.
+14. Record eligible loyalty awards.
+15. Update eligible spending and loyalty balances.
+16. Recalculate the applicable membership tier.
+17. Record actual tier changes when necessary.
+18. Commit all related database changes together.
+
+Steps 10 through 17 apply only to the first
+successful full settlement and its relevant
+business effects.
+
+Any internal transaction failure must roll back
+all uncommitted related database changes.
+
+Verified external payment outcomes requiring
+recovery must follow the reconciliation process.
+
+#### 7.7.16. Reporting Consistency
+
+Payment collections are calculated using successful
+payment attempts and their verified PaymentTime.
+
+`PaymentCollections = SUM(SuccessfulPaymentAmount)`
+
+Net sales are calculated using fully paid invoices
+and their original FullyPaidAt timestamp.
+
+`NetSales = SUM(FullyPaidInvoiceTotal)`
+
+Both reporting metrics must preserve the issuing
+branch of the original invoice.
+
+The reporting process must:
+
+- Count each successful payment exactly once.
+- Include successful partial payments in collections.
+- Exclude failed and pending payments.
+- Count each fully paid invoice exactly once.
+- Exclude unpaid and partially paid invoices from net sales.
+- Preserve original selling prices and discounts.
+- Prevent duplicate aggregation across one-to-many relationships.
+- Aggregate payments and invoice details independently before combining their totals.
+
+### 7.8. Conceptual Entity-Relationship Diagrams
+
+#### 7.8.1. Invoice and Sales Management
+
+```mermaid
+erDiagram
+    MEMBER ||..o{ INVOICE : owns
+    BRANCH ||..o{ INVOICE : issues
+    ACCOUNT ||..o{ INVOICE : creates
+    INVOICE ||..|{ INVOICE_DETAIL : contains
+    PACKAGE |o..o{ INVOICE_DETAIL : sold_on
+    PRODUCT |o..o{ INVOICE_DETAIL : sold_on
+    INVOICE_DETAIL ||..o| MEMBERSHIP : originates
+    INVOICE_DETAIL ||..o| STOCK_RESERVATION : reserves
+```
+
+The invoice model preserves purchasing members,
+issuing branches, authenticated creators and
+individual purchased items.
+
+INVOICE_DETAIL resolves the transactional
+relationship between invoices and catalog items.
+
+Each invoice detail references exactly one package
+or product according to its line type.
+
+Package and product participation follows the
+exclusive constraint defined in section 7.6.2.
+
+Membership purchases generate corresponding
+membership periods.
+
+Confirmed retail purchases generate applicable
+inventory reservations.
+
+#### 7.8.2. Payment and Reconciliation Management
+
+```mermaid
+erDiagram
+    INVOICE ||..o{ PAYMENT : receives
+    ACCOUNT ||..o{ PAYMENT : initiates
+    EMPLOYEE |o..o{ PAYMENT : handles
+    PAYMENT ||..o{ PAYMENT_RECONCILIATION : requires
+    INVOICE ||..o| LOYALTY_TRANSACTION : earns_award
+```
+
+Each invoice may receive multiple payment attempts.
+
+Payment initiation information remains independent
+from the original invoice creator.
+
+Staff-assisted payment operations preserve their
+responsible employee.
+
+Reconciliation cases support payment verification,
+discrepancy management and transaction recovery.
+
+The loyalty relationship represents positive
+invoice-based reward awards only.
+
+The complete module model contains three primary
+entities, one supporting entity and thirteen
+documented direct relationships.
+
+Detailed membership management is defined in M03.
+
+Detailed inventory management is defined in M06.
+
+Detailed loyalty processing is defined in M07.
+
+Physical storage and transaction optimization
+strategies will be evaluated during subsequent
+database design phases.
+
+### 7.9. Validation Scenarios
+
+The following scenarios validate the proposed
+conceptual model against invoice creation,
+payment processing, settlement consistency
+and reporting requirements.
+
+The scenarios represent expected business outcomes.
+
+Actual implementation and performance results
+will be documented during subsequent testing phases.
+
+#### Scenario 1 – Membership Invoice Creation
+
+Member HV002 purchases two service packages
+at branch CN01.
+
+Receptionist NV003 creates invoice HD001.
+
+| Item | Amount (VND) |
+|---|---:|
+| Gym | 1,500,000 |
+| Yoga | 1,200,000 |
+| Subtotal | 2,700,000 |
+| Invoice discount | 200,000 |
+| Invoice total | 2,500,000 |
+
+Expected database records:
+
+| Entity | New Records |
+|---|---:|
+| INVOICE | 1 |
+| INVOICE_DETAIL | 2 |
+| MEMBERSHIP | 2 |
+| PAYMENT | 0 |
+
+Both memberships remain Pending until full
+invoice settlement.
+
+#### Scenario 2 – Historical Selling Price
+
+Package PK001 is sold for 1,500,000 VND.
+
+The catalog price later increases to 1,800,000 VND.
+
+Expected results:
+
+- The historical invoice detail remains 1,500,000 VND.
+- New purchases use the applicable current selling price.
+- Historical invoice totals remain unchanged.
+
+#### Scenario 3 – Multiple Payment Attempts
+
+Invoice HD001 has a final value of 2,500,000 VND.
+
+| PaymentID | Method | Amount (VND) | Status |
+|---|---|---:|---|
+| P01 | Cash | 500,000 | Success |
+| P02 | SimulatedCard | 2,000,000 | Failed |
+| P03 | VNPAY | 2,000,000 | Success |
+
+| Event | PaidAmount | RemainingBalance | InvoiceStatus |
+|---|---:|---:|---|
+| Invoice created | 0 | 2,500,000 | Unpaid |
+| P01 succeeds | 500,000 | 2,000,000 | PartiallyPaid |
+| P02 fails | 500,000 | 2,000,000 | PartiallyPaid |
+| P03 pending | 500,000 | 2,000,000 | PartiallyPaid |
+| P03 succeeds | 2,500,000 | 0 | Paid |
+| P03 confirmation repeated | 2,500,000 | 0 | Paid |
+
+Expected results:
+
+- One invoice exists.
+- Two invoice details exist.
+- Three payment attempts exist.
+- Two payments are successful.
+- One failed attempt remains available.
+- Exactly one invoice settlement occurs.
+
+#### Scenario 4 – Invoice Creator and Payment Operator
+
+Receptionist NV003 creates invoice HD001.
+
+Sales employee NV004 records a cash payment.
+
+Member HV002 initiates the remaining online payment.
+
+Expected results:
+
+- NV003 remains the responsible invoice creator.
+- NV004 remains the cash payment operator.
+- HV002 remains the online payment initiator.
+- All operations remain independently traceable.
+
+#### Scenario 5 – Excessive Payment Amount
+
+An invoice has a remaining balance of 500,000 VND.
+
+A new payment request attempts to collect
+600,000 VND.
+
+Expected results:
+
+- The payment request is rejected.
+- No additional collection occurs.
+- The remaining balance stays at 500,000 VND.
+
+#### Scenario 6 – Pending Payment Conflict
+
+An invoice has an existing Pending VNPAY attempt.
+
+An employee attempts to initiate another payment
+for the same outstanding balance.
+
+Expected results:
+
+- The new independent payment attempt is blocked.
+- The original payment remains Pending.
+- The unresolved payment is verified or reconciled.
+- No duplicate charge is initiated.
+
+#### Scenario 7 – Repeated Payment Initiation
+
+A member submits payment initiation request REQ001.
+
+The backend creates payment P03.
+
+The same authenticated request is submitted again.
+
+Expected results:
+
+- The original PaymentID is returned.
+- No additional payment attempt is created.
+- The original payment reference remains unchanged.
+
+Reusing REQ001 with different payment information
+must be rejected.
+
+#### Scenario 8 – Payment Retry After Failure
+
+Payment P02 is conclusively marked Failed.
+
+The member initiates another valid payment attempt.
+
+| Attribute | Original Attempt | New Attempt |
+|---|---|---|
+| PaymentID | P02 | P03 |
+| PaymentReference | REF002 | REF003 |
+| PaymentStatus | Failed | Pending |
+
+Expected results:
+
+- The original failed attempt remains available.
+- The new payment receives a separate identity.
+- The original invoice remains unchanged until settlement.
+
+#### Scenario 9 – Return URL Before IPN
+
+The customer's browser returns to FitLife Hub
+before the verified payment notification arrives.
+
+Expected results:
+
+- The payment remains Pending.
+- The website displays the pending result.
+- No membership benefits are allocated.
+- No inventory deduction occurs.
+- No loyalty award is generated.
+- Verified server-side settlement proceeds separately.
+
+#### Scenario 10 – Duplicate External Notification
+
+A verified VNPAY notification for payment P03
+is received three times.
+
+Expected results:
+
+- Exactly one payment reaches Success.
+- The collected amount increases once.
+- The invoice reaches Paid once.
+- FullyPaidAt remains unchanged after retries.
+- Membership benefits are allocated once.
+- Eligible loyalty points are awarded once.
+
+#### Scenario 11 – Concurrent Payment Notifications
+
+Two independent backend workers process the same
+valid payment notification simultaneously.
+
+Expected results:
+
+- Exactly one committed settlement effect exists.
+- Duplicate confirmation does not increase PaidAmount.
+- The invoice balance remains correct.
+- Membership, inventory and loyalty effects remain unique.
+- Both workers return outcomes consistent with the committed state.
+
+#### Scenario 12 – Invalid Payment Notification
+
+Payment P03 expects 2,000,000 VND.
+
+An external notification reports 1,800,000 VND.
+
+Expected results:
+
+- The expected amount mismatch is detected.
+- The payment does not reach Success through the invalid notification.
+- Existing financial balances remain unchanged.
+- The discrepancy is recorded for investigation.
+- No business benefits are granted.
+
+#### Scenario 13 – External Success and Internal Failure
+
+The external gateway successfully processes
+a payment.
+
+An internal database error occurs during settlement.
+
+Expected results:
+
+- Uncommitted internal changes are rolled back.
+- The original Pending payment remains recoverable.
+- The external outcome is verified during recovery.
+- Settlement processing is safely repeated.
+- No additional customer payment is requested.
+- A successful recovery produces exactly one settlement.
+
+#### Scenario 14 – Membership Settlement
+
+Invoice HD001 becomes fully paid.
+
+| Membership | Start Date | Expected Status |
+|---|---|---|
+| Gym | Current business date | Active |
+| Yoga | Future business date | Scheduled |
+
+Expected results:
+
+- Both memberships retain their original identifiers.
+- Applicable benefits are granted exactly once.
+- Future memberships preserve their scheduled start times.
+- No product inventory movement is generated.
+
+#### Scenario 15 – Retail Inventory Settlement
+
+An invoice contains two reserved product units.
+
+| Quantity | Before Settlement | After Settlement |
+|---|---:|---:|
+| QuantityOnHand | 5 | 3 |
+| ReservedQuantity | 2 | 0 |
+| AvailableQuantity | 3 | 3 |
+
+Expected results:
+
+- Full settlement consumes the original reservation.
+- Physical inventory decreases by two units.
+- Reserved inventory decreases by two units.
+- Exactly one applicable Sale movement is generated.
+- Repeated confirmation preserves the resulting balance.
+
+#### Scenario 16 – Retail Order Cancellation
+
+A retail invoice remains Unpaid.
+
+The order has two reserved product units and
+no unresolved payment attempt.
+
+The authorized branch manager cancels the order.
+
+| Quantity | Before Cancellation | After Cancellation |
+|---|---:|---:|
+| QuantityOnHand | 5 | 5 |
+| ReservedQuantity | 2 | 0 |
+| AvailableQuantity | 3 | 5 |
+
+Expected results:
+
+- The original inventory reservation is released.
+- Physical inventory remains unchanged.
+- The retail order becomes Cancelled.
+- The invoice financial status remains Unpaid.
+- New payment attempts are rejected.
+
+#### Scenario 17 – Loyalty Award
+
+An eligible invoice reaches Paid with a final
+value of 2,500,000 VND.
+
+| Attribute | Value |
+|---|---:|
+| EligibleInvoiceAmount | 2,500,000 |
+| Point conversion unit | 100,000 |
+| EarnedPoints | 25 |
+| PreviousPointBalance | 30 |
+| UpdatedPointBalance | 55 |
+
+Repeated settlement must not increase the balance
+beyond 55 points for this invoice.
+
+#### Scenario 18 – Split Payment Loyalty Calculation
+
+A member settles an eligible 250,000 VND invoice
+through two successful payments.
+
+| Payment | Amount (VND) |
+|---|---:|
+| First payment | 80,000 |
+| Second payment | 170,000 |
+| Total | 250,000 |
+
+Expected results:
+
+- The first partial payment generates no loyalty award.
+- Full settlement generates two points.
+- Eligible spending increases by 250,000 VND.
+- Exactly one positive loyalty award exists.
+
+#### Scenario 19 – Low-value Invoice
+
+A member fully settles an eligible invoice
+worth 50,000 VND.
+
+Expected results:
+
+- EarnedPoints equals zero.
+- Eligible spending increases by 50,000 VND.
+- No positive loyalty award is generated.
+- The monetary remainder is not transferred to another invoice.
+
+#### Scenario 20 – Discount Allocation
+
+Invoice HD009 contains two service packages.
+
+| Package | Gross Amount | Allocated Discount | Net Amount |
+|---|---:|---:|---:|
+| Gym | 600,000 | 60,000 | 540,000 |
+| Yoga | 400,000 | 40,000 | 360,000 |
+| Total | 1,000,000 | 100,000 | 900,000 |
+
+Expected results:
+
+- The discount is applied exactly once.
+- The sum of net line amounts equals 900,000 VND.
+- Package-level sales remain accurate.
+- Historical selling prices remain available.
+
+#### Scenario 21 – Payment Reporting Across Months
+
+Invoice HD009 has a final value of 900,000 VND.
+
+| Payment Date | Status | Amount (VND) |
+|---|---|---:|
+| 2027-01-31 | Success | 300,000 |
+| 2027-01-31 | Failed | 600,000 |
+| 2027-02-01 | Success | 600,000 |
+
+Expected reporting results:
+
+| Reporting Period | Collections | Net Sales |
+|---|---:|---:|
+| January 2027 | 300,000 | 0 |
+| February 2027 | 600,000 | 900,000 |
+| Total | 900,000 | 900,000 |
+
+The failed payment must not contribute
+to payment collections.
+
+#### Scenario 22 – Duplicate Aggregation Prevention
+
+An invoice contains two invoice details
+and two successful payment records.
+
+The successful payment amounts are 300,000 VND
+and 600,000 VND.
+
+Expected results:
+
+- Total payment collections equal 900,000 VND.
+- Total net sales equal 900,000 VND.
+- Joining invoice details must not duplicate collections.
+- Joining payment attempts must not duplicate item sales.
+- Independent aggregation must preserve the original totals.
+
+#### Scenario 23 – Unauthorized Payment Access
+
+A receptionist at CN01 retrieves an invoice
+summary issued by CN01.
+
+Expected results:
+
+- The invoice total is visible.
+- The remaining balance is visible.
+- The invoice status is visible.
+- Detailed payment attempt history is restricted.
+
+An unrelated member or unauthorized branch employee
+must not retrieve the protected invoice information.
+
+#### Scenario 24 – Invalid Invoice Detail
+
+| Package Reference | Product Reference | Expected Result |
+|---|---|---|
+| Present | Absent | Accepted for a membership invoice |
+| Absent | Present | Accepted for a retail invoice |
+| Present | Present | Rejected |
+| Absent | Absent | Rejected |
+
+Invalid invoice creation must not leave partial
+membership or inventory records.
+
+#### Scenario 25 – Proposed Performance and Consistency Validation
+
+The proposed synthetic benchmark dataset contains:
+
+| Entity | Initial Record Count |
+|---|---:|
+| MEMBER | 100,000 |
+| INVOICE | 100,000 |
+| INVOICE_DETAIL | 200,000 |
+| PAYMENT | 120,000 |
+
+All generated records must preserve foreign key
+relationships and applicable business constraints.
+
+The proposed acceptance criteria include:
+
+| Metric | Target |
+|---|---|
+| Duplicate successful payment effects | 0 |
+| Negative invoice balances | 0 |
+| Excessive accepted collections | 0 |
+| Duplicate membership allocations | 0 |
+| Duplicate inventory deductions | 0 |
+| Duplicate loyalty awards | 0 |
+| Incorrect reporting totals | 0 |
+| Defined reporting query P95 execution time | At most 2 seconds |
+
+The validation process must include:
+
+- Concurrent payment initiation.
+- Duplicate external payment notifications.
+- Concurrent payment settlement.
+- Controlled database failures.
+- Payment reconciliation and recovery.
+- Cross-month payment reporting.
+- Financial aggregation consistency.
+- Baseline and optimized query comparisons.
+
+Actual implementation and performance results
+will be documented during subsequent testing phases.
