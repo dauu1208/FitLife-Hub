@@ -2307,12 +2307,15 @@ satisfied by one qualifying membership.
 A personal training booking requires a membership
 that covers the entire training interval.
 
-`MembershipStart <= SessionStart AND SessionEnd <= MembershipExpiry`
+`MEMBERSHIP.StartTime <= PT_BOOKING.SessionStartTime AND PT_BOOKING.SessionEndTime <= MEMBERSHIP.ExpiryTime`
 
 An approved suspension overlaps a training session
 when both conditions are true.
 
-`SuspensionStart < SessionEnd AND SessionStart < SuspensionEnd`
+`MEMBERSHIP_SUSPENSION.SuspensionStart < PT_BOOKING.SessionEndTime AND PT_BOOKING.SessionStartTime < MEMBERSHIP_SUSPENSION.SuspensionEnd`
+
+Only suspension requests with an Approved status
+participate in this evaluation.
 
 A booking must also satisfy the applicable trainer,
 branch, availability and scheduling rules defined
@@ -2773,3 +2776,1364 @@ Expected results:
 - No successful visit is created.
 
 The scenario validates BR-04-08 from BP-04.
+
+## 6. M04 – Check-in and Booking Management
+
+### 6.1. Module Overview
+
+The Check-in and Booking Management module manages
+member attendance, service access verification and
+personal training appointments across FitLife Hub
+branches.
+
+The module records actual member visits and maintains
+the relationship between service usage and purchased
+membership entitlements.
+
+It also manages personal training availability,
+appointment reservations, cancellations, session
+completion and trainer reviews.
+
+The main responsibilities include:
+
+- Member identification for attendance processing.
+- Membership access verification.
+- Check-in and check-out recording.
+- Open visit management.
+- Attendance history retrieval.
+- Personal trainer availability retrieval.
+- Personal training appointment booking.
+- Appointment cancellation.
+- Training session completion.
+- PT session reservation and consumption.
+- Trainer review management.
+- Trainer commission event generation.
+- Duplicate request prevention.
+- Concurrent attendance and booking consistency.
+- Attendance and trainer performance reporting support.
+
+A successful visit represents actual attendance
+at a service branch.
+
+A personal training booking represents a scheduled
+training appointment and its associated membership
+reservation.
+
+Attendance and appointment processing maintain
+independent business lifecycles.
+
+### 6.2. Related Requirements
+
+#### 6.2.1. Functional Requirements
+
+| Requirement ID | Description |
+|---|---|
+| FR-M01-02 | Retrieve branch information |
+| FR-M01-04 | Maintain branch service availability |
+| FR-M02-02 | Identify existing members |
+| FR-M02-04 | Retrieve authorized membership information |
+| FR-M03-03 | Apply fully paid membership benefits |
+| FR-M03-05 | Manage membership suspensions |
+| FR-M03-06 | Retrieve membership validity and PT session balances |
+| FR-M04-01 | Verify service access eligibility |
+| FR-M04-02 | Record successful member visits |
+| FR-M04-03 | Process member check-out |
+| FR-M04-04 | Retrieve available personal training slots |
+| FR-M04-05 | Confirm personal training appointments |
+| FR-M04-06 | Cancel personal training appointments |
+| FR-M04-07 | Complete personal training sessions |
+| FR-M04-08 | Submit and retrieve trainer reviews |
+| FR-M04-09 | Retrieve authorized PT appointments |
+| FR-M08-02 | Manage employee shift and leave requests |
+| FR-M08-03 | Approve employee scheduling requests |
+| FR-M08-04 | Maintain historical employee assignments |
+| FR-M08-06 | Record trainer commissions |
+| FR-M08-08 | Generate trainer performance reports |
+| FR-RPT-02 | Generate attendance and occupancy reports |
+
+#### 6.2.2. Non-functional Requirements
+
+| Requirement ID | Description |
+|---|---|
+| NFR-PERF-01 | Complete membership access verification in less than 50 milliseconds |
+| NFR-PERF-02 | Achieve a check-in API P95 response time of at most 500 milliseconds |
+| NFR-SCAL-02 | Support peak-hour check-in workloads |
+| NFR-SCAL-03 | Support increasing historical attendance volumes |
+| NFR-SCAL-04 | Support large synthetic benchmark datasets |
+| NFR-CON-01 | Prevent conflicting confirmed appointments |
+| NFR-CON-02 | Prevent multiple open visits for the same member |
+| NFR-DATA-01 | Preserve entity and relationship integrity |
+| NFR-DATA-04 | Preserve historical assignment and commission accuracy |
+| NFR-SEC-01 | Require authenticated access |
+| NFR-SEC-02 | Enforce role and branch authorization |
+| NFR-REL-01 | Preserve transaction atomicity |
+| NFR-REL-02 | Prevent duplicate business effects |
+| NFR-USE-02 | Provide clear operation results and error messages |
+
+#### 6.2.3. Related Business Processes
+
+| Process ID | Relationship with Check-in and Booking Management |
+|---|---|
+| BP-01 | Identify members and authenticated accounts |
+| BP-02 | Determine membership eligibility and available benefits |
+| BP-03 | Verify membership payment settlement |
+| BP-04 | Process member check-in and check-out |
+| BP-05 | Manage personal training appointments |
+| BP-07 | Determine trainer assignments and commissions |
+| BP-08 | Generate attendance and trainer performance reports |
+
+#### 6.2.4. Related Operational Problems
+
+- OP-01 – Peak-hour check-in congestion.
+- OP-02 – Concurrent personal trainer booking conflicts.
+- OP-03 – Large historical datasets and slow reporting.
+- OP-05 – Inaccurate employee assignment history and commission calculations.
+
+### 6.3. Entity Identification
+
+#### 6.3.1. Primary Entities
+
+| Entity | Classification | Business Purpose |
+|---|---|---|
+| CHECK_IN | Transaction Entity | Record an actual member visit |
+| PT_BOOKING | Transaction Entity | Represent a personal training appointment |
+| TRAINER_REVIEW | Dependent Entity | Preserve feedback for a completed training appointment |
+
+#### 6.3.2. Supporting Entities
+
+| Entity | Classification | Business Purpose |
+|---|---|---|
+| ATTENDANCE_REQUEST | Transaction Entity | Preserve attendance request identities and outcomes |
+| BOOKING_REQUEST | Transaction Entity | Preserve booking operation identities and outcomes |
+
+Supporting entities provide request traceability
+and prevent duplicate business effects during retries.
+
+#### 6.3.3. Referenced Entities
+
+| Entity | Responsible Module | Business Purpose |
+|---|---|---|
+| BRANCH | M01 | Identify the actual service branch |
+| SERVICE | M01 | Identify the requested service |
+| BRANCH_SERVICE | M01 | Verify service availability |
+| MEMBER | M02 | Identify the attending or booking member |
+| ACCOUNT | M02 | Identify authenticated actors |
+| PACKAGE | M03 | Determine purchased service benefits |
+| PACKAGE_BRANCH | M03 | Verify branch coverage |
+| MEMBERSHIP | M03 | Determine access eligibility and PT allowances |
+| MEMBERSHIP_SUSPENSION | M03 | Identify approved suspension intervals |
+| EMPLOYEE | M08 | Identify trainers and responsible employees |
+| EMPLOYEE_ASSIGNMENT | M08 | Determine historical trainer assignments |
+| WORK_SHIFT | M08 | Determine approved working intervals |
+| LEAVE_REQUEST | M08 | Identify approved leave |
+| COMMISSION_POLICY | M08 | Determine applicable commission rates |
+| TRAINER_COMMISSION | M08 | Record completed training commissions |
+
+#### 6.3.4. Initial Design Assumptions
+
+- Each successful visit represents one actual entry.
+- Each visit references one qualifying membership.
+- Each member may complete multiple visits per day.
+- A member may have at most one open visit across all branches.
+- Each PT appointment belongs to one member and one trainer.
+- All PT appointments start on the hour.
+- Each PT appointment lasts exactly 60 minutes.
+- Adjacent training appointments are allowed.
+- Each confirmed appointment reserves one PT session.
+- Appointment slot availability is derived from approved schedules and existing bookings.
+- Personal trainers are employees with an authorized trainer role.
+- Business dates and times follow Vietnam local time.
+
+### 6.4. Entity Attributes
+
+#### 6.4.1. CHECK_IN
+
+CHECK_IN represents a successful member visit
+at a FitLife Hub branch.
+
+**Identifier**
+
+`CheckInID`
+
+| Attribute | Classification | Description | Required |
+|---|---|---|---|
+| CheckInID | Identifier | Unique attendance identifier | Yes |
+| CheckInTime | Temporal | Actual entry timestamp | Yes |
+| CheckOutTime | Optional temporal | Actual departure timestamp | Conditional |
+| DeviceID | Simple | Entry gate or reception terminal identifier | Yes |
+| VisitStatus | Derived | Current visit status | Yes |
+| VisitDuration | Derived | Duration of a completed visit | Conditional |
+
+Each successful visit must be associated with:
+
+- Exactly one MEMBER.
+- Exactly one qualifying MEMBERSHIP.
+- Exactly one BRANCH.
+- Exactly one requested SERVICE.
+- At least one ATTENDANCE_REQUEST.
+
+The responsible entry employee is identified
+through the successful check-in request.
+
+The original entry information must remain
+available after check-out.
+
+**Visit Status**
+
+| Condition | Status |
+|---|---|
+| CheckOutTime is NULL | Open |
+| CheckOutTime is not NULL | Closed |
+
+The duration of a completed visit is calculated using:
+
+`VisitDuration = CheckOutTime - CheckInTime`
+
+An open visit has no final visit duration.
+
+#### 6.4.2. PT_BOOKING
+
+PT_BOOKING represents a scheduled personal training
+appointment between a member and an assigned trainer.
+
+**Identifier**
+
+`BookingID`
+
+| Attribute | Classification | Description | Required |
+|---|---|---|---|
+| BookingID | Identifier | Unique appointment identifier | Yes |
+| SessionStartTime | Temporal | Scheduled training start date and time | Yes |
+| SessionEndTime | Derived temporal | Scheduled training end date and time | Yes |
+| BookingStatus | Simple | Current appointment status | Yes |
+| CreatedAt | Temporal | Appointment creation timestamp | Yes |
+| CancelledAt | Optional temporal | Appointment cancellation timestamp | Conditional |
+| CancellationReason | Optional | Reason for cancellation | No |
+| CompletedAt | Optional temporal | Training completion confirmation timestamp | Conditional |
+
+Each appointment must be associated with:
+
+- Exactly one MEMBER.
+- Exactly one qualifying MEMBERSHIP.
+- Exactly one EMPLOYEE acting as a personal trainer.
+- Exactly one BRANCH.
+- At least one BOOKING_REQUEST.
+
+The appointment creator and subsequent responsible
+actors are identified through their authenticated
+booking requests.
+
+The scheduled session end time is calculated using:
+
+`SessionEndTime = SessionStartTime + 60 minutes`
+
+**Booking Status**
+
+| Status | Description |
+|---|---|
+| Confirmed | A training appointment has been reserved |
+| Cancelled | The appointment has been cancelled and its reservation released |
+| Completed | The training session has been delivered and its reservation consumed |
+
+Permitted status transitions include:
+
+- Confirmed to Cancelled.
+- Confirmed to Completed.
+
+Cancelled and Completed are terminal states
+under the initial design.
+
+Cancelled appointments must remain available
+for historical retrieval.
+
+A subsequent booking of the released slot
+must receive a new BookingID.
+
+#### 6.4.3. TRAINER_REVIEW
+
+TRAINER_REVIEW represents member feedback
+associated with a completed PT appointment.
+
+**Identifier**
+
+`BookingID`
+
+| Attribute | Classification | Description | Required |
+|---|---|---|---|
+| BookingID | Identifier | Identifier inherited from the reviewed appointment | Yes |
+| Rating | Simple | Member-submitted trainer rating | Yes |
+| ReviewComment | Optional | Additional member feedback | No |
+| SubmittedAt | Temporal | Review submission timestamp | Yes |
+
+Each review must reference exactly one completed
+PT_BOOKING.
+
+The reviewed trainer, reviewing member and service
+branch are determined through the original booking.
+
+The initial proposed rating scale uses integer
+values from 1 to 5.
+
+Each completed appointment may receive at most
+one review.
+
+Missing reviews must be excluded from average
+rating calculations.
+
+#### 6.4.4. ATTENDANCE_REQUEST
+
+ATTENDANCE_REQUEST represents an authenticated
+attendance operation and its committed outcome.
+
+**Identifier**
+
+`RequestID`
+
+| Attribute | Classification | Description | Required |
+|---|---|---|---|
+| RequestID | Identifier | Unique attendance request identity | Yes |
+| RequestType | Simple | CheckIn, CheckOut or authorized correction | Yes |
+| RequestedAt | Temporal | Request submission timestamp | Yes |
+| DeviceID | Simple | Requesting terminal identifier | Yes |
+| RequestFingerprint | Simple | Stable representation of the original operation and input scope | Yes |
+| RequestResult | Simple | Committed operation outcome | Yes |
+| ResultReason | Optional | Rejection or correction explanation | Conditional |
+| ProcessedAt | Temporal | Request processing timestamp | Yes |
+
+Each attendance request identifies exactly one
+authenticated responsible employee.
+
+An attendance request may reference at most
+one CHECK_IN record.
+
+An unsuccessful entry request may exist without
+a successful visit.
+
+A successful entry request must identify the
+visit it created.
+
+The original request context and committed outcome
+must support safe retry processing.
+
+#### 6.4.5. BOOKING_REQUEST
+
+BOOKING_REQUEST represents an authenticated
+operation affecting a personal training appointment.
+
+**Identifier**
+
+`RequestID`
+
+| Attribute | Classification | Description | Required |
+|---|---|---|---|
+| RequestID | Identifier | Unique booking request identity | Yes |
+| RequestType | Simple | Confirm, Cancel, Complete or Review | Yes |
+| RequestedAt | Temporal | Request submission timestamp | Yes |
+| RequestFingerprint | Simple | Stable representation of the requested operation and input scope | Yes |
+| RequestResult | Simple | Committed operation outcome | Yes |
+| ResultReason | Optional | Business rejection or conflict reason | Conditional |
+| ProcessedAt | Temporal | Request processing timestamp | Yes |
+
+Each request identifies exactly one authenticated
+ACCOUNT and its authorized acting role.
+
+A booking request may reference at most one
+PT_BOOKING.
+
+A successful booking creation request must identify
+the resulting appointment.
+
+A rejected creation request must not create
+a confirmed appointment.
+
+The request identity must remain associated with
+its original actor, operation and submitted business
+information.
+
+Repeated requests must preserve previously
+committed business effects.
+
+### 6.5. Relationship Analysis
+
+#### 6.5.1. MEMBER and CHECK_IN
+
+A member may have zero or multiple recorded visits.
+
+Each successful visit belongs to exactly one member.
+
+The relationship preserves individual attendance
+history across all branches.
+
+#### 6.5.2. MEMBERSHIP and CHECK_IN
+
+A membership may authorize multiple successful visits
+during its effective validity period.
+
+Each successful visit must reference exactly one
+qualifying membership.
+
+The membership owner must match the attending member.
+
+#### 6.5.3. BRANCH and CHECK_IN
+
+A branch may receive multiple member visits.
+
+Each visit must identify exactly one actual service
+branch.
+
+The service branch may differ from the original
+membership purchase branch.
+
+#### 6.5.4. SERVICE and CHECK_IN
+
+A service may be associated with multiple visits.
+
+Each successful visit identifies the requested service
+used for access verification.
+
+The requested service must be available at the
+selected branch.
+
+#### 6.5.5. CHECK_IN and ATTENDANCE_REQUEST
+
+A successful visit must originate from one successful
+check-in request.
+
+Additional check-out and authorized correction
+requests may reference the same visit.
+
+An attendance request may reference zero or one
+visit depending on its operation and outcome.
+
+#### 6.5.6. EMPLOYEE and ATTENDANCE_REQUEST
+
+An authorized employee may process multiple
+attendance requests.
+
+Each attendance request must identify exactly one
+responsible employee.
+
+The employee must have the required permission
+at the applicable service branch.
+
+#### 6.5.7. MEMBER and PT_BOOKING
+
+A member may create multiple personal training
+appointments over time.
+
+Each appointment belongs to exactly one member.
+
+A member must not have conflicting confirmed
+appointments across branches.
+
+#### 6.5.8. MEMBERSHIP and PT_BOOKING
+
+A membership with PT benefits may support multiple
+personal training appointments.
+
+Each appointment references exactly one qualifying
+membership.
+
+A confirmed booking reserves one session from
+its associated membership.
+
+Cancellation and completion must affect the same
+original membership.
+
+#### 6.5.9. EMPLOYEE and PT_BOOKING
+
+An employee acting as a personal trainer may deliver
+multiple personal training appointments.
+
+Each appointment identifies exactly one assigned
+trainer.
+
+The trainer must have a valid assignment and
+approved working interval at the selected branch.
+
+The relationship between members and trainers is
+resolved through PT_BOOKING.
+
+#### 6.5.10. BRANCH and PT_BOOKING
+
+A branch may host multiple personal training
+appointments.
+
+Each appointment takes place at exactly one branch.
+
+Historical booking information must preserve
+the original training branch.
+
+#### 6.5.11. PT_BOOKING and BOOKING_REQUEST
+
+A confirmed appointment must originate from one
+successful booking creation request.
+
+Subsequent cancellation, completion and review
+requests may reference the same appointment.
+
+A booking request may reference zero or one
+appointment depending on its outcome.
+
+#### 6.5.12. ACCOUNT and BOOKING_REQUEST
+
+An authenticated account may submit multiple
+booking operations.
+
+Each booking request identifies exactly one
+authenticated account.
+
+The acting role and applicable authorization scope
+must be validated for every operation.
+
+#### 6.5.13. PT_BOOKING and TRAINER_REVIEW
+
+A completed appointment may receive zero or one
+trainer review.
+
+Each trainer review belongs to exactly one
+completed appointment.
+
+The BookingID identifies the dependent review.
+
+#### 6.5.14. PT_BOOKING and TRAINER_COMMISSION
+
+A successfully completed appointment must generate
+exactly one applicable trainer commission.
+
+Confirmed and cancelled appointments must not
+generate trainer commissions.
+
+Each commission references the original completed
+appointment.
+
+Detailed commission calculation and historical
+assignment management are defined in M08.
+
+### 6.6. Cardinality Analysis
+
+| Relationship ID | Entity A | Entity B | B per A | A per B |
+|---|---|---|---|---|
+| REL-M04-01 | MEMBER | CHECK_IN | 0..N | 1..1 |
+| REL-M04-02 | MEMBERSHIP | CHECK_IN | 0..N | 1..1 |
+| REL-M04-03 | BRANCH | CHECK_IN | 0..N | 1..1 |
+| REL-M04-04 | SERVICE | CHECK_IN | 0..N | 1..1 |
+| REL-M04-05 | CHECK_IN | ATTENDANCE_REQUEST | 1..N | 0..1 |
+| REL-M04-06 | EMPLOYEE | ATTENDANCE_REQUEST | 0..N | 1..1 |
+| REL-M04-07 | MEMBER | PT_BOOKING | 0..N | 1..1 |
+| REL-M04-08 | MEMBERSHIP | PT_BOOKING | 0..N | 1..1 |
+| REL-M04-09 | EMPLOYEE | PT_BOOKING | 0..N | 1..1 |
+| REL-M04-10 | BRANCH | PT_BOOKING | 0..N | 1..1 |
+| REL-M04-11 | PT_BOOKING | BOOKING_REQUEST | 1..N | 0..1 |
+| REL-M04-12 | ACCOUNT | BOOKING_REQUEST | 0..N | 1..1 |
+| REL-M04-13 | PT_BOOKING | TRAINER_REVIEW | 0..1 | 1..1 |
+| REL-M04-14 | PT_BOOKING | TRAINER_COMMISSION | 0..1 | 1..1 |
+
+#### 6.6.1. Participation Constraints
+
+**Mandatory Participation**
+
+- Each visit must identify its member.
+- Each visit must identify its qualifying membership.
+- Each visit must identify its service branch and requested service.
+- Each visit must have a successful originating request.
+- Each attendance request must identify its responsible employee.
+- Each appointment must identify its member and trainer.
+- Each appointment must identify its qualifying membership.
+- Each appointment must identify its training branch.
+- Each appointment must have a successful originating request.
+- Each booking request must identify its authenticated account.
+- Each trainer review must identify its original appointment.
+- Each trainer commission must identify its completed appointment.
+
+**Optional Participation**
+
+- Members may exist without previous visits.
+- Members may exist without PT appointments.
+- Trainers may exist without assigned appointments.
+- Memberships may exist without recorded service usage.
+- Completed appointments may exist without reviews.
+- Rejected creation requests may exist without resulting business records.
+
+**Conditional Participation**
+
+- Open visits must have no recorded departure time.
+- Closed visits must have a valid departure time.
+- Cancelled appointments must record cancellation information.
+- Completed appointments must record completion information.
+- Completed appointments must generate exactly one commission.
+- Only completed appointments may receive trainer reviews.
+
+### 6.7. Business Constraints
+
+#### 6.7.1. Attendance Eligibility
+
+- BC-M04-01: Every successful visit must have a unique CheckInID.
+- BC-M04-02: Every successful visit must identify an existing member.
+- BC-M04-03: The qualifying membership must belong to the attending member.
+- BC-M04-04: The associated membership invoice must be fully paid.
+- BC-M04-05: The membership must have reached its start time.
+- BC-M04-06: The membership must remain unexpired at entry time.
+- BC-M04-07: An approved suspension must block access during its effective interval.
+- BC-M04-08: The membership must cover the requested service.
+- BC-M04-09: The membership must cover the actual service branch.
+- BC-M04-10: The selected branch must provide the requested service.
+- BC-M04-11: All membership eligibility conditions must be satisfied by the same membership.
+- BC-M04-12: An ineligible membership must not invalidate another eligible membership.
+
+When multiple memberships qualify, the proposed
+selection policy prioritizes the earliest expiry time,
+followed by MembershipID.
+
+Eligibility must be evaluated using the rules
+defined in M03.
+
+#### 6.7.2. Check-in Processing
+
+- BC-M04-13: A successful visit must record its actual entry timestamp.
+- BC-M04-14: A successful visit must identify its entry device.
+- BC-M04-15: A new visit must have a NULL CheckOutTime.
+- BC-M04-16: A member may have at most one open visit across all branches.
+- BC-M04-17: Concurrent entry requests must preserve the single-open-visit constraint.
+- BC-M04-18: A denied entry request must not create a successful visit.
+- BC-M04-19: A duplicate entry scan must not automatically perform check-out.
+- BC-M04-20: A member may complete multiple visits on the same day.
+- BC-M04-21: A PT appointment alone must not create an attendance record.
+- BC-M04-22: Attendance recording must not consume PT sessions.
+- BC-M04-23: Attendance recording must not generate trainer commissions.
+
+#### 6.7.3. Check-out Processing
+
+- BC-M04-24: Check-out requires an existing open visit.
+- BC-M04-25: Check-out must identify the original attendance record.
+- BC-M04-26: Check-out must occur at the original service branch.
+- BC-M04-27: CheckOutTime must be greater than or equal to CheckInTime.
+- BC-M04-28: Check-out must preserve the original entry information.
+- BC-M04-29: A closed visit must not be closed again.
+- BC-M04-30: Concurrent check-out requests must close the visit at most once.
+- BC-M04-31: Re-entry requires a new CheckInID.
+- BC-M04-32: Membership expiry during an open visit must not prevent departure recording.
+- BC-M04-33: A delayed check-out request must not close a subsequent visit.
+
+#### 6.7.4. Attendance Correction
+
+- BC-M04-34: An unresolved open visit must prevent additional check-in.
+- BC-M04-35: Manual correction requires explicitly authorized management permission.
+- BC-M04-36: The responsible manager must belong to the original service branch.
+- BC-M04-37: Corrected departure information must be verified.
+- BC-M04-38: Every correction must preserve the reason, responsible employee and correction timestamp.
+- BC-M04-39: Attendance corrections must preserve an audit history.
+- BC-M04-40: Unverified departure times must not be fabricated.
+- BC-M04-41: Affected attendance reports must be recalculated when necessary.
+
+#### 6.7.5. Trainer Availability
+
+- BC-M04-42: Each appointment must reference an authorized personal trainer.
+- BC-M04-43: The selected branch must provide personal training services.
+- BC-M04-44: Each new appointment must target a future training session.
+- BC-M04-45: Each training session must start on the hour.
+- BC-M04-46: Each training session must last exactly 60 minutes.
+- BC-M04-47: The trainer must have a valid branch assignment covering the training interval.
+- BC-M04-48: The requested session must fall entirely within an approved work shift.
+- BC-M04-49: Approved leave must not overlap the requested session.
+- BC-M04-50: Adjacent personal training appointments are permitted.
+- BC-M04-51: Searching available appointments must not reserve training benefits.
+- BC-M04-52: Displayed availability must be revalidated during booking confirmation.
+
+#### 6.7.6. Booking Confirmation
+
+- BC-M04-53: Each appointment must have a unique BookingID.
+- BC-M04-54: Each appointment must identify exactly one member.
+- BC-M04-55: Each appointment must identify exactly one assigned trainer.
+- BC-M04-56: Each appointment must identify exactly one training branch.
+- BC-M04-57: Each appointment must reference one qualifying membership.
+- BC-M04-58: The membership must belong to the booking member.
+- BC-M04-59: The membership must be fully paid.
+- BC-M04-60: The membership must cover the personal training service and branch.
+- BC-M04-61: The membership must remain valid throughout the training interval.
+- BC-M04-62: Approved membership suspensions must not overlap the requested session.
+- BC-M04-63: At least one available PT session is required.
+- BC-M04-64: A confirmed appointment must reserve exactly one PT session.
+- BC-M04-65: A trainer may have at most one confirmed appointment per time slot across all branches.
+- BC-M04-66: A member may have at most one confirmed appointment per time slot across all branches.
+- BC-M04-67: Available PT session balances must never become negative.
+- BC-M04-68: Rejected booking requests must not consume or reserve PT sessions.
+
+#### 6.7.7. Booking Cancellation
+
+- BC-M04-69: Only authorized actors may cancel appointments.
+- BC-M04-70: Ordinary cancellation is permitted only before the scheduled start time.
+- BC-M04-71: Only Confirmed appointments may transition to Cancelled.
+- BC-M04-72: Cancellation must release exactly one original reservation.
+- BC-M04-73: Cancellation must record the responsible actor and cancellation time.
+- BC-M04-74: Cancelled appointments must remain available for historical retrieval.
+- BC-M04-75: Cancelled appointments must not generate commissions.
+- BC-M04-76: A released future slot may be booked again.
+- BC-M04-77: Rebooking must generate a new BookingID.
+
+#### 6.7.8. Training Completion
+
+- BC-M04-78: Only the assigned trainer may confirm a delivered training session.
+- BC-M04-79: Only Confirmed appointments may transition to Completed.
+- BC-M04-80: Completion must release one reserved session.
+- BC-M04-81: Completion must increase completed sessions by one.
+- BC-M04-82: Completion must not deduct an entitlement twice.
+- BC-M04-83: Completion must record its confirmation timestamp.
+- BC-M04-84: Each completed appointment must generate exactly one trainer commission.
+- BC-M04-85: Commission calculation must use the assignment effective at SessionStartTime.
+- BC-M04-86: Commission calculation must use the applicable rate at SessionStartTime.
+- BC-M04-87: The historical assignment branch must match the training branch.
+- BC-M04-88: Repeated completion must not generate additional commissions.
+- BC-M04-89: Missing or inconsistent historical commission information must prevent partial completion.
+
+#### 6.7.9. Trainer Reviews
+
+- BC-M04-90: Only the member associated with the appointment may submit its review.
+- BC-M04-91: Only Completed appointments may receive reviews.
+- BC-M04-92: Each appointment may receive at most one review.
+- BC-M04-93: Every review must identify its original booking.
+- BC-M04-94: Ratings must satisfy the configured rating scale.
+- BC-M04-95: Missing reviews must not be treated as zero ratings.
+- BC-M04-96: Review visibility must follow authorized data scopes.
+
+#### 6.7.10. Transaction and Concurrency Consistency
+
+- BC-M04-97: Booking creation and session reservation must be atomic.
+- BC-M04-98: Cancellation and reservation release must be atomic.
+- BC-M04-99: Completion, session consumption and commission recording must be atomic.
+- BC-M04-100: Concurrent operations must not consume the same final available PT session.
+- BC-M04-101: Competing booking requests must not create conflicting confirmed appointments.
+- BC-M04-102: Concurrent cancellation and completion must preserve one valid terminal state.
+- BC-M04-103: Repeated requests must preserve their original committed business effects.
+- BC-M04-104: Reusing a request identity with conflicting input must be rejected.
+- BC-M04-105: Failed transactions must preserve previously committed valid records.
+- BC-M04-106: Successful operations must be confirmed only after commit.
+- BC-M04-107: Conflicting future appointments must be resolved before approving affected scheduling changes.
+- BC-M04-108: Membership suspension approvals and appointment confirmations must remain consistent under concurrency.
+
+#### 6.7.11. Authorization and Data Visibility
+
+- BC-M04-109: Members may retrieve only their own attendance and appointment information.
+- BC-M04-110: Trainers may retrieve only their assigned appointments.
+- BC-M04-111: Receptionists and branch managers must operate within their authorized branch scope.
+- BC-M04-112: Members may create and cancel only their own appointments.
+- BC-M04-113: Authorized receptionists may perform assisted booking operations.
+- BC-M04-114: Trainers may retrieve only their own received ratings.
+- BC-M04-115: Management rating visibility must follow authorized organizational scopes.
+- BC-M04-116: Authentication and authorization must be enforced by the backend.
+- BC-M04-117: Public slot availability must not disclose private employee scheduling information.
+
+#### 6.7.12. Attendance and Occupancy Calculation
+
+An attendance record represents an active visit
+at a selected reporting time when the following
+condition is satisfied.
+
+`CheckInTime <= ReportTime AND (CheckOutTime IS NULL OR CheckOutTime > ReportTime)`
+
+Hourly attendance counts use successful entry
+timestamps within the selected reporting interval.
+
+Occupancy includes members who entered before
+the selected reporting interval and remained inside
+at the reporting time.
+
+Denied attendance requests must not contribute
+to attendance or occupancy calculations.
+
+#### 6.7.13. Appointment Interval Rules
+
+Training intervals follow an inclusive start time
+and an exclusive end time.
+
+Two training intervals overlap when:
+
+`FirstStartTime < SecondEndTime AND SecondStartTime < FirstEndTime`
+
+Adjacent intervals do not overlap.
+
+Under the initial fixed-duration appointment model,
+confirmed trainer and member availability must
+be unique for each scheduled start date and time.
+
+#### 6.7.14. PT Session Balance Consistency
+
+The PT session balance follows the entitlement
+rules defined in M03.
+
+`AvailableSessions = TotalSessions - ReservedSessions - CompletedSessions`
+
+| Operation | ReservedSessions | CompletedSessions | AvailableSessions |
+|---|---:|---:|---:|
+| Confirm booking | +1 | 0 | -1 |
+| Cancel booking | -1 | 0 | +1 |
+| Complete booking | -1 | +1 | 0 |
+| Reject booking | 0 | 0 | 0 |
+| Attendance check-in | 0 | 0 | 0 |
+| Submit review | 0 | 0 | 0 |
+
+All balance changes must remain consistent
+with their original appointment records.
+
+#### 6.7.15. Transaction Boundaries
+
+**Check-in Transaction**
+
+1. Validate authentication and branch authorization.
+2. Verify request identity.
+3. Identify the member.
+4. Verify membership eligibility.
+5. Protect the single-open-visit constraint.
+6. Create the successful attendance record.
+7. Record the request outcome.
+8. Commit related changes together.
+
+**Booking Confirmation Transaction**
+
+1. Validate authentication and authorization.
+2. Verify request identity.
+3. Revalidate the trainer assignment and approved shift.
+4. Verify approved leave and appointment availability.
+5. Verify membership eligibility for the entire session.
+6. Protect trainer and member availability.
+7. Atomically reserve one available PT session.
+8. Create the confirmed appointment.
+9. Record the request outcome.
+10. Commit related changes together.
+
+**Booking Cancellation Transaction**
+
+1. Validate the responsible actor.
+2. Verify request identity.
+3. Protect the original appointment.
+4. Verify cancellation eligibility.
+5. Change the booking status to Cancelled.
+6. Release the original membership reservation.
+7. Record cancellation information and request outcome.
+8. Commit related changes together.
+
+**Training Completion Transaction**
+
+1. Verify the assigned trainer.
+2. Verify request identity.
+3. Protect the appointment and associated membership.
+4. Validate the historical employee assignment.
+5. Determine the applicable commission policy.
+6. Change the booking status to Completed.
+7. Convert the reserved session into a completed session.
+8. Record exactly one trainer commission.
+9. Record completion information and request outcome.
+10. Commit related changes together.
+
+A failure during any transaction must roll back
+all uncommitted related business changes.
+
+### 6.8. Conceptual Entity-Relationship Diagrams
+
+#### 6.8.1. Attendance Management
+
+```mermaid
+erDiagram
+    MEMBER ||..o{ CHECK_IN : makes
+    MEMBERSHIP ||..o{ CHECK_IN : authorizes
+    BRANCH ||..o{ CHECK_IN : hosts
+    SERVICE ||..o{ CHECK_IN : accessed_during
+    CHECK_IN |o..|{ ATTENDANCE_REQUEST : linked_to
+    EMPLOYEE ||..o{ ATTENDANCE_REQUEST : processes
+```
+
+The attendance model preserves successful visits,
+membership authorization, service usage and
+responsible employee information.
+
+Each visit identifies the actual service branch
+and one qualifying membership.
+
+Attendance requests preserve operation outcomes
+and support duplicate request prevention.
+
+The single-open-visit constraint applies across
+all branches.
+
+#### 6.8.2. Personal Training Booking
+
+```mermaid
+erDiagram
+    MEMBER ||..o{ PT_BOOKING : attends
+    MEMBERSHIP ||..o{ PT_BOOKING : funds
+    EMPLOYEE ||..o{ PT_BOOKING : trains
+    BRANCH ||..o{ PT_BOOKING : hosts
+    PT_BOOKING |o..|{ BOOKING_REQUEST : linked_to
+    ACCOUNT ||..o{ BOOKING_REQUEST : submits
+    PT_BOOKING ||--o| TRAINER_REVIEW : receives
+    PT_BOOKING ||..o| TRAINER_COMMISSION : generates
+```
+
+PT_BOOKING resolves the business relationship
+between members and personal trainers.
+
+Each appointment preserves its training branch,
+qualifying membership and assigned trainer.
+
+TRAINER_REVIEW depends on its original appointment
+for identification.
+
+A successfully completed appointment generates
+one trainer commission under the applicable
+historical assignment and commission policy.
+
+Booking requests preserve authenticated operations
+and committed outcomes.
+
+The module contains three primary entities,
+two supporting entities and fourteen documented
+direct relationships.
+
+Additional eligibility and scheduling dependencies
+are defined through M01, M02, M03 and M08.
+
+Physical storage, indexing and concurrency control
+strategies will be evaluated during subsequent
+database design phases.
+
+### 6.9. Validation Scenarios
+
+The following scenarios validate the proposed
+conceptual model against attendance, booking,
+membership and commission requirements.
+
+The scenarios describe expected behavior.
+Implementation and performance results will be
+recorded during subsequent testing phases.
+
+#### Scenario 1 – Successful Member Check-in
+
+HV002 owns a fully paid membership MS001 purchased
+at CN01.
+
+The membership permits Gym access at CN03.
+
+HV002 enters CN03 on 2027-01-10 at 17:00.
+
+| Attribute | Expected Value |
+|---|---|
+| CheckInID | CI001 |
+| MemberID | HV002 |
+| MembershipID | MS001 |
+| BranchID | CN03 |
+| CheckInTime | 2027-01-10 17:00 |
+| CheckOutTime | NULL |
+| VisitStatus | Open |
+
+Exactly one successful attendance record is created.
+
+#### Scenario 2 – Successful Check-out
+
+HV002 leaves CN03 at 18:15.
+
+| Attribute | Expected Value |
+|---|---|
+| CheckInID | CI001 |
+| CheckInTime | 17:00 |
+| CheckOutTime | 18:15 |
+| VisitDuration | 75 minutes |
+| VisitStatus | Closed |
+
+The original visit is updated.
+
+No additional attendance record is created.
+
+#### Scenario 3 – Multiple Visits on the Same Day
+
+| Visit | Entry | Departure |
+|---|---|---|
+| CI001 | 07:00 | 08:30 |
+| CI002 | 17:00 | 18:15 |
+
+Expected results:
+
+- Both visits are permitted.
+- Both visits have different identifiers.
+- The original visit history remains available.
+- The member has two completed visits.
+
+#### Scenario 4 – Duplicate Check-in
+
+HV001 has an open visit at CN01.
+
+A second independent check-in request is submitted.
+
+Expected results:
+
+- The second entry is rejected.
+- The original visit remains open.
+- No additional successful visit is created.
+- No automatic check-out occurs.
+
+#### Scenario 5 – Concurrent Cross-branch Check-in
+
+| Attribute | Request A | Request B |
+|---|---|---|
+| Member | HV001 | HV001 |
+| Branch | CN01 | CN02 |
+| Requested service | Gym | Gym |
+| Membership eligibility | Eligible | Eligible |
+
+The requests are submitted simultaneously.
+
+Expected results:
+
+- Exactly one check-in succeeds.
+- The competing request is rejected.
+- Exactly one open visit exists across all branches.
+
+#### Scenario 6 – Membership Expiry During a Visit
+
+The membership expires at 18:00.
+
+The member enters at 17:30 and leaves at 18:15.
+
+Expected results:
+
+- Entry is permitted at 17:30.
+- Departure is recorded at 18:15.
+- Visit duration is 45 minutes.
+- Subsequent entry requires another eligible membership.
+
+#### Scenario 7 – Invalid Membership Combination
+
+| Membership | Service | Eligible Branch |
+|---|---|---|
+| MS001 | Gym | CN01 |
+| MS002 | Yoga | CN02 |
+
+The member requests Gym access at CN02.
+
+Expected results:
+
+- Neither membership independently qualifies.
+- Gym access is rejected.
+- No successful visit is created.
+
+#### Scenario 8 – Repeated Attendance Request
+
+The original check-in request REQ001 creates CI001.
+
+The same authenticated request is submitted again
+with identical business information.
+
+Expected results:
+
+- The original committed result is returned.
+- CI001 remains unchanged.
+- No additional successful visit is created.
+
+Reusing REQ001 with different business information
+must be rejected.
+
+#### Scenario 9 – Trainer Availability
+
+PT01 has an approved shift from 17:00 to 20:00.
+
+An existing appointment occupies 18:00 to 19:00.
+
+| Time Slot | Expected Availability |
+|---|---|
+| 17:00–18:00 | Available |
+| 18:00–19:00 | Unavailable |
+| 19:00–20:00 | Available |
+
+Searching available slots must not reserve
+membership sessions.
+
+#### Scenario 10 – Concurrent Trainer Booking
+
+Two eligible members submit independent booking
+requests simultaneously.
+
+| Attribute | Request A | Request B |
+|---|---|---|
+| Member | HV001 | HV002 |
+| Trainer | PT01 | PT01 |
+| Branch | CN01 | CN01 |
+| Date | 2027-01-10 | 2027-01-10 |
+| Start Time | 18:00 | 18:00 |
+| Available Sessions | 5 | 5 |
+
+Expected results:
+
+- Exactly one appointment is confirmed.
+- The competing request receives a conflict.
+- The successful member retains four available sessions.
+- The unsuccessful member retains five available sessions.
+- PT01 has exactly one confirmed appointment for the slot.
+
+#### Scenario 11 – Concurrent Member Booking
+
+| Attribute | Request A | Request B |
+|---|---|---|
+| Member | HV001 | HV001 |
+| Trainer | PT01 | PT02 |
+| Branch | CN01 | CN02 |
+| Date | 2027-01-10 | 2027-01-10 |
+| Start Time | 18:00 | 18:00 |
+
+Expected results:
+
+- Exactly one appointment is confirmed.
+- The member cannot attend both training sessions.
+- Exactly one PT session is reserved.
+
+#### Scenario 12 – Final Available PT Session
+
+A membership has the following balance.
+
+| Attribute | Value |
+|---|---:|
+| TotalSessions | 10 |
+| ReservedSessions | 0 |
+| CompletedSessions | 9 |
+| AvailableSessions | 1 |
+
+Two booking requests target different trainers
+and different training intervals using the same
+membership.
+
+Expected results:
+
+- Exactly one appointment is confirmed.
+- Exactly one PT session is reserved.
+- AvailableSessions becomes zero.
+- No negative session balance exists.
+
+#### Scenario 13 – Booking Cancellation and Rebooking
+
+HV001 successfully books PT01 at 18:00.
+
+The appointment receives BookingID BK001.
+
+HV001 cancels the appointment before its start.
+
+HV002 subsequently books the released slot.
+
+| BookingID | MemberID | Status |
+|---|---|---|
+| BK001 | HV001 | Cancelled |
+| BK002 | HV002 | Confirmed |
+
+Expected results:
+
+- BK001 remains available for historical retrieval.
+- HV001 receives the original reservation back.
+- BK002 receives a new booking identifier.
+- Exactly one confirmed appointment exists for the slot.
+
+#### Scenario 14 – PT Session Lifecycle
+
+A membership provides ten PT sessions.
+
+| Event | Total | Reserved | Completed | Available |
+|---|---:|---:|---:|---:|
+| Initial allowance | 10 | 0 | 0 | 10 |
+| Confirm BK001 | 10 | 1 | 0 | 9 |
+| Confirm BK002 | 10 | 2 | 0 | 8 |
+| Complete BK001 | 10 | 1 | 1 | 8 |
+| Cancel BK002 | 10 | 0 | 1 | 9 |
+
+Expected results:
+
+- Appointment completion does not deduct the same session twice.
+- Cancellation restores the original reservation.
+- All balances remain non-negative.
+- Exactly one commission is generated.
+
+#### Scenario 15 – Appointment Validity Boundary
+
+A membership expires at 19:00.
+
+| Requested Session | Expected Eligibility |
+|---|---|
+| 17:00–18:00 | Eligible |
+| 18:00–19:00 | Eligible |
+| 19:00–20:00 | Ineligible |
+
+All other eligibility conditions are satisfied.
+
+A session ending exactly at the membership expiry
+time remains eligible.
+
+#### Scenario 16 – Membership Suspension Conflict
+
+A member has an existing confirmed appointment
+during a requested suspension interval.
+
+Expected results:
+
+- The conflicting appointment is identified.
+- Suspension approval is blocked until the conflict is resolved.
+- Existing reservations remain consistent.
+- No confirmed appointment becomes invalid silently.
+
+#### Scenario 17 – Historical Trainer Commission
+
+PT01 transfers from CN01 to CN02 on 2027-01-16
+at 00:00.
+
+A training session is delivered at CN01 on
+2027-01-15 at 18:00.
+
+The trainer confirms completion on 2027-01-17.
+
+Expected results:
+
+- The applicable assignment belongs to CN01.
+- The historical commission rate is applied.
+- The commission belongs to CN01.
+- Repeated completion generates no additional commission.
+
+#### Scenario 18 – Trainer Review
+
+HV001 completes appointment BK001.
+
+| Operation | Expected Result |
+|---|---|
+| HV001 submits a valid review | Accepted |
+| HV001 submits another review | Rejected |
+| HV002 reviews BK001 | Rejected |
+| A member reviews a cancelled appointment | Rejected |
+
+Exactly one review is retained for BK001.
+
+#### Scenario 19 – Trainer Performance Calculation
+
+| BookingID | Status | Rating |
+|---|---|---:|
+| BK001 | Completed | 5 |
+| BK002 | Completed | 3 |
+| BK003 | Completed | NULL |
+| BK004 | Cancelled | NULL |
+
+| Metric | Expected Value |
+|---|---:|
+| Completed sessions | 3 |
+| Submitted reviews | 2 |
+| Average rating | 4.0 |
+| Commission events | 3 |
+
+Cancelled appointments do not contribute to
+completed session counts.
+
+Missing ratings are excluded from the average.
+
+#### Scenario 20 – Transaction Failure
+
+The system reserves one PT session but encounters
+a database failure before appointment creation
+is committed.
+
+Expected results:
+
+- The transaction is rolled back.
+- The membership balance remains unchanged.
+- No confirmed appointment exists.
+- No successful booking outcome is returned.
+- A subsequent retry may safely continue processing.
+
+#### Scenario 21 – Concurrent Cancellation and Completion
+
+Two competing operations target the same
+confirmed appointment.
+
+Expected results:
+
+- At most one valid terminal transition succeeds.
+- Applicable time and authorization constraints are enforced.
+- The appointment cannot become both Cancelled and Completed.
+- The original reservation is processed exactly once.
+- A commission exists only for a completed appointment.
+
+#### Scenario 22 – Attendance and Occupancy Reporting
+
+A visit starts at 17:00 and ends at 18:15.
+
+| Reporting Time | Member Inside |
+|---|---|
+| 16:59 | No |
+| 17:00 | Yes |
+| 18:00 | Yes |
+| 18:15 | No |
+| 19:00 | No |
+
+The visit contributes one successful entry
+to the 17:00–18:00 attendance interval.
+
+The visit also contributes to occupancy at 18:00.
+
+#### Scenario 23 – Forgotten Check-out
+
+A member has an unresolved open visit
+from a previous day.
+
+Expected results:
+
+- Additional check-in is blocked.
+- The case is referred to authorized management.
+- The actual departure time must be verified.
+- The correction must preserve an audit history.
+- Unverified departure information remains pending.
+- Re-entry is permitted after a valid closure.
+
+#### Scenario 24 – Proposed Performance Validation
+
+The proposed benchmark dataset contains:
+
+| Entity | Initial Record Count |
+|---|---:|
+| BRANCH | 12 |
+| MEMBER | 100,000 |
+| MEMBERSHIP | 150,000 |
+| CHECK_IN | 350,000 |
+| PT_BOOKING | 100,000 |
+
+The proposed peak-hour workload includes:
+
+| Parameter | Target |
+|---|---:|
+| Peak-hour interval | 17:00–20:00 |
+| Total check-in requests | 10,800 |
+| Eligible entry requests | 10,200 |
+| Expired or suspended requests without alternatives | 400 |
+| Duplicate entry scans | 200 |
+| Expected successful visits | 10,200 |
+
+The proposed acceptance criteria include:
+
+| Metric | Target |
+|---|---|
+| Membership eligibility verification | Every verification below 50 ms |
+| Check-in API response time | P95 at most 500 ms |
+| Duplicate open visits | 0 |
+| Conflicting confirmed appointments | 0 |
+| Negative PT session balances | 0 |
+| Duplicate session reservations | 0 |
+| Duplicate trainer commissions | 0 |
+| Duplicate trainer reviews | 0 |
+
+Membership verification must be measured from
+the backend issuing the eligibility query until
+the eligibility decision is received.
+
+QR scanning, attendance insertion and browser
+rendering must be measured separately.
+
+Additional concurrent burst tests must be executed
+using independent database sessions and API clients.
+
+The standard three-hour workload must not be used
+as the sole evidence of concurrency performance.
+
+Baseline and optimized implementations must be
+evaluated under equivalent conditions.
+
+Actual performance results will be documented
+during physical database design and implementation.
